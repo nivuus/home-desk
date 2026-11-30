@@ -112,14 +112,14 @@ describe('orchestration des modes', () => {
       const { racine, pousser } = await monterDemarrage(ECRANS.salon, { maintenant: () => new Date() });
       await pousser('vacuum.aspirateur_cuisine', 'cleaning', {});
       await pousser('binary_sensor.tablette_salon_mouvement', 'on', {});   // la maison bouge
-      await pousser('lock.aqara_smart_lock_u200_lite', 'unlocked', {});
+      await pousser('binary_sensor.eversweet_3_pro_uvc_niveau_d_eau', 'on', {});
       // Le bloc ménage sort réellement (remplacé par l'alerte), mais le moteur de mouvement
       // (`src/mouvement/moteur.ts`) anime cette sortie sur un CLONE dans `#mvt-fantomes`, qui
       // porte encore la classe `.mode-bloc` au-delà du redessin déclenché par `pousser()`, le
       // temps qu'il se relâche.
       await vider();
 
-      expect(racine.querySelector('.alerte')?.textContent).toContain('Porte déverrouillée');
+      expect(racine.querySelector('.alerte')?.textContent).toContain('Fontaine de Soraya à remplir');
       expect(racine.querySelector('.mode-bloc')).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -133,7 +133,7 @@ describe('orchestration des modes', () => {
       const { racine, pousser, silence } = await monterDemarrage(ECRANS.salon, {
         maintenant: () => new Date(),
       });
-      await pousser('lock.aqara_smart_lock_u200_lite', 'unlocked', {});
+      await pousser('binary_sensor.eversweet_3_pro_uvc_niveau_d_eau', 'on', {});
       await pousser('binary_sensor.tablette_salon_mouvement', 'on', {});
       expect(racine.querySelector('.alerte')).not.toBeNull();
 

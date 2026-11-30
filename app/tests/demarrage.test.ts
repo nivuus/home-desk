@@ -367,6 +367,14 @@ describe('startScreen', () => {
       emettre!({ entity_id: 'lock.aqara_smart_lock_u200_lite', state: 'unlocked', attributes: {} });
       emettre!({ entity_id: 'binary_sensor.capteur_humain', state: 'on', attributes: {} });
       await vider();
+      // Just unlocked: a departure, the lock relocks itself (`DELAI_SERRURE_MS`, `alertes.ts`).
+      expect(racine.querySelector('.alerte')).toBeNull();
+
+      // Still unlocked five minutes later: the relock did not happen, the alert takes the block.
+      vi.setSystemTime(new Date(2026, 7, 1, 14, 5));
+      emettre!({ entity_id: 'binary_sensor.capteur_humain', state: 'off', attributes: {} });
+      emettre!({ entity_id: 'binary_sensor.capteur_humain', state: 'on', attributes: {} });
+      await vider();
 
       expect(racine.querySelector('.alerte')?.textContent).toContain('Porte déverrouillée');
       expect(racine.querySelector('.demain')).toBeNull();
