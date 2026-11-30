@@ -29,7 +29,7 @@ PACKAGE_DIR := $(CURDIR)
 PYTHON ?= python3
 COMPOSANT_VENV := $(PACKAGE_DIR)/.venv-composant
 
-.PHONY: test test-app test-composant contrat help
+.PHONY: test test-app test-motion test-composant contrat help
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*' $(MAKEFILE_LIST) | sed 's/:.*//' | sort
@@ -42,6 +42,13 @@ test:
 
 test-app:
 	cd $(PACKAGE_DIR)/app && npm test
+
+# The motion bench: the real bundle in headless Chromium against a fake Home
+# Assistant, time stepped one 60 Hz frame at a time (docs/claude/motion-bench.md).
+# Apart from test-app because it needs a browser on top of node_modules:
+# `npx playwright install chromium` once.
+test-motion:
+	cd $(PACKAGE_DIR)/app && npm run test:motion
 
 # Correction de la ronde 1 (Important 2) : sans cette garde, un python3
 # < 3.14 produit un mur de `pip install` (49 versions ignorees, une par une)

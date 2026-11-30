@@ -318,6 +318,16 @@ body {
 .ambiance:first-child { border-radius: var(--sh-xl) var(--sh-s) var(--sh-s) var(--sh-xl); }
 .ambiance:last-child { border-radius: var(--sh-s) var(--sh-xl) var(--sh-xl) var(--sh-s); }
 .commandes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* A single row whose pins do not fit in two places (`placesCommandes`, `modes.ts`): three tiles,
+   same 64 px height, the label UNDER the icon like the Ambiance row, the state line dropped —
+   the tile's colour carries it (`commandeActive`). ~97 px a tile at 343 px: beside the icon the
+   label had ~30 px left. */
+.commandes.compacte { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.commandes.compacte > .commande { flex-direction: column; justify-content: center; gap: 4px;
+  padding: 0 6px; }
+.commandes.compacte > .commande > div { width: 100%; text-align: center; }
+.commandes.compacte .t { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.commandes.compacte .s { display: none; }
 /* `--mvt-fond-*` : les deux fonds d'état de la tuile, nommés une seule fois pour que le fond réel
    ci-dessous et `.commande.actif` restent forcément d'accord — deux déclarations séparées
    auraient pu dériver en silence sans qu'aucun test ne le voie. */

@@ -118,6 +118,7 @@ describe('startScreen', () => {
         appelerService: vi.fn(),
         surSilence: (_cb: (ms: number) => void) => {},
         listerTaches: async () => [],
+        jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
       }),
@@ -294,6 +295,7 @@ describe('startScreen', () => {
         appelerService,
         surSilence: (_cb: (ms: number) => void) => {},
         listerTaches: async () => [],
+        jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
       }),
@@ -349,6 +351,7 @@ describe('startScreen', () => {
           appelerService: vi.fn(),
           surSilence: (_cb: (ms: number) => void) => {},
           listerTaches: async () => [],
+          jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
         }),
@@ -362,6 +365,14 @@ describe('startScreen', () => {
       // de la maison elle-même et n'est donc plus une alerte valide) + un capteur de mouvement à
       // `on` : la maison bouge encore, l'alerte reste au premier plan (cf. `alerteActive`).
       emettre!({ entity_id: 'lock.aqara_smart_lock_u200_lite', state: 'unlocked', attributes: {} });
+      emettre!({ entity_id: 'binary_sensor.capteur_humain', state: 'on', attributes: {} });
+      await vider();
+      // Just unlocked: a departure, the lock relocks itself (`DELAI_SERRURE_MS`, `alertes.ts`).
+      expect(racine.querySelector('.alerte')).toBeNull();
+
+      // Still unlocked five minutes later: the relock did not happen, the alert takes the block.
+      vi.setSystemTime(new Date(2026, 7, 1, 14, 5));
+      emettre!({ entity_id: 'binary_sensor.capteur_humain', state: 'off', attributes: {} });
       emettre!({ entity_id: 'binary_sensor.capteur_humain', state: 'on', attributes: {} });
       await vider();
 
@@ -407,6 +418,7 @@ describe('startScreen', () => {
         appelerService,
         surSilence: (_cb: (ms: number) => void) => {},
         listerTaches: async () => [{ uid: 'u1', texte: 'Changer une pile' }],
+        jetonValide: async () => 'a',
         envoyerCommande: async () => { throw new Error('websocket indisponible'); },
         abonner: () => {},
       }),
@@ -643,8 +655,8 @@ describe('minuteurs de cuisine', () => {
   // quel que soit le jour où la suite est exécutée.
   const MAINTENANT_FIXE = new Date(2026, 7, 1, 14, 0).getTime();
 
-  async function monterCuisine() {
-    const m = await monterDemarrage(cuisine);
+  async function monterCuisine(options: Parameters<typeof monterDemarrage>[1] = {}) {
+    const m = await monterDemarrage(cuisine, options);
     await m.pousser('timer.cuisine', 'idle', {});
     await m.pousser('timer.cuisine_2', 'idle', {});
     await m.pousser('timer.cuisine_3', 'idle', {});
@@ -686,7 +698,7 @@ describe('minuteurs de cuisine', () => {
   });
 
   it('règle la durée et l\'étiquette, puis démarre le premier slot libre', async () => {
-    const m = await monterCuisine();
+    const m = await monterCuisine({ commandes: { call_service: () => null } });
     m.racine.querySelector<HTMLElement>('[data-minuteur-entree]')!
       .dispatchEvent(new Event('pointerdown'));
 
@@ -697,12 +709,50 @@ describe('minuteurs de cuisine', () => {
     m.racine.querySelector<HTMLElement>('[data-action="demarrer"]')!
       .dispatchEvent(new Event('pointerdown'));
 
-    expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
-      { entity_id: 'timer.cuisine', duration: '00:12:00' });
-    expect(m.appelerService).toHaveBeenCalledWith('input_text', 'set_value',
-      { entity_id: 'input_text.minuteur_cuisine_nom', value: 'Pâtes' });
+    expect(m.envoyerCommande).toHaveBeenCalledWith({
+      type: 'call_service', domain: 'input_text', service: 'set_value',
+      service_data: { entity_id: 'input_text.minuteur_cuisine_nom', value: 'Pâtes' },
+    });
     expect(m.appelerService).toHaveBeenCalledWith('input_number', 'set_value',
       { entity_id: 'input_number.duree_minuteur_cuisine', value: 12 });
+    await vider();
+    expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
+      { entity_id: 'timer.cuisine', duration: '00:12:00' });
+  });
+
+  // Measured on the kitchen tablet (2026-11-13): started before its label was written, the timer
+  // card came in as « N° 1 » and swapped to its label 160 ms later — a flicker between two states.
+  it('ne démarre le minuteur qu\'une fois son étiquette écrite par Home Assistant', async () => {
+    let ecrire: (v: unknown) => void = () => {};
+    const m = await monterCuisine({
+      commandes: { call_service: () => new Promise((r) => { ecrire = r; }) },
+    });
+    m.racine.querySelector<HTMLElement>('[data-minuteur-entree]')!
+      .dispatchEvent(new Event('pointerdown'));
+    m.racine.querySelectorAll<HTMLElement>('.mn-etiquette')[0]
+      .dispatchEvent(new Event('pointerdown'));
+    m.racine.querySelector<HTMLElement>('[data-action="demarrer"]')!
+      .dispatchEvent(new Event('pointerdown'));
+    await vider();
+    expect(m.appelerService).not.toHaveBeenCalledWith('timer', 'start', expect.anything());
+    ecrire(null);
+    await vider();
+    expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
+      { entity_id: 'timer.cuisine', duration: '00:07:00' });
+  });
+
+  it('démarre quand même le minuteur si l\'étiquette n\'a pas pu être écrite', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const m = await monterCuisine();   // `call_service` not doubled: the command rejects
+    m.racine.querySelector<HTMLElement>('[data-minuteur-entree]')!
+      .dispatchEvent(new Event('pointerdown'));
+    m.racine.querySelector<HTMLElement>('[data-action="demarrer"]')!
+      .dispatchEvent(new Event('pointerdown'));
+    await vider();
+    expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
+      { entity_id: 'timer.cuisine', duration: '00:07:00' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('input_text.minuteur_cuisine_nom'));
+    warn.mockRestore();
   });
 
   it('revient à l\'accueil après avoir démarré', async () => {
@@ -711,9 +761,10 @@ describe('minuteurs de cuisine', () => {
       .dispatchEvent(new Event('pointerdown'));
     m.racine.querySelector<HTMLElement>('[data-action="demarrer"]')!
       .dispatchEvent(new Event('pointerdown'));
+    expect(location.hash).toBe('');
+    await vider();
     expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
       { entity_id: 'timer.cuisine', duration: '00:07:00' });
-    expect(location.hash).toBe('');
   });
 
   // Card-stack task 6: the list's « Nouveau » left with the timer block. Under the timer card the
@@ -1561,6 +1612,7 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
         prete: () => Promise.resolve(),
         surChangement: () => {}, surSilence: () => {},
         appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
+        jetonValide: async () => 'a',
         abonner: () => {},
       }),
       intervalFn: vi.fn() as any,
@@ -1690,6 +1742,7 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
       connecter: () => Promise.resolve(), prete: () => Promise.resolve(),
       surChangement: () => {}, surSilence: () => {},
       appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
+      jetonValide: async () => 'a',
       abonner: () => {},
     }));
     await startScreen(document.createElement('div'), 'Salon', deps({
@@ -1716,6 +1769,7 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
         prete: () => pretePromesse,
         surChangement: () => {}, surSilence: () => {},
         appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
+        jetonValide: async () => 'a',
         abonner: () => {},
       }),
       chargerEcran,
@@ -1751,6 +1805,7 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
         prete: () => Promise.resolve(),
         surChangement: () => {}, surSilence: () => {},
         appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
+        jetonValide: async () => 'a',
         abonner: (commande: Record<string, unknown>, cb: (donnees: Record<string, unknown>) => void) => {
           if (commande.type === 'home_desk/abonner' && commande.nom === 'Salon') evenementCb = cb;
         },

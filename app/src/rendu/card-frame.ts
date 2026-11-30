@@ -124,9 +124,24 @@ export function shownState(f: CardFrame): string {
   const out = [f.label, f.title, f.subtitle ?? '', f.className ?? '', JSON.stringify(f.background)];
   for (const b of f.buttons) out.push(b === undefined ? '-' : `${b.icon}/${b.inert ? 1 : 0}/${b.primary ? 1 : 0}`);
   collect(f.middle, out);
+  return hash(out.join('\u0001'));
+}
+
+/** FNV-1a, 32 bits, in base 36: keeps `data-mvt-etat` short. */
+function hash(text: string): string {
   let h = 0x811c9dc5;
-  for (const c of out.join('\u0001')) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193);
+  for (const c of text) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193);
   return (h >>> 0).toString(36);
+}
+
+/** The card's motion state: what it names (or `shownState`), plus the picture it actually DRAWS.
+ *  A poster is only drawn once its tones are ready, and the media card names its title alone: the
+ *  picture arriving under the same title — tones ready, or a new poster — changed nothing the
+ *  engine compares, and popped in at once instead of crossing (`mouvement/swap.ts`). */
+function motionState(f: CardFrame, imageUrl: string | undefined): string | undefined {
+  if (f.motion === undefined) return undefined;
+  const named = f.motion.state ?? shownState(f);
+  return imageUrl === undefined ? named : `${named}|${hash(imageUrl)}`;
 }
 
 /** `position`: the stack's dots (`rendu/stack.ts`), drawn at the end of the label row so the
@@ -144,7 +159,7 @@ export function renderCardFrame(f: CardFrame, position?: TemplateResult): Templa
   return html`<section class="carte ${f.className ?? ''} ${image !== undefined ? 'avec-image' : ''}"
       style=${live(style)} data-zone="blocCentral" data-card=${f.key}
       data-mvt=${ifDefined(f.motion?.block)}
-      data-mvt-etat=${ifDefined(f.motion === undefined ? undefined : f.motion.state ?? shownState(f))}>
+      data-mvt-etat=${ifDefined(motionState(f, image?.url))}>
     ${image !== undefined
       // A background layer, never an <img> in the flow: a replaced element would take part in the
       // layout, and `poster-sampler.ts` measures exactly this layer, blur included.
