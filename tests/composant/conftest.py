@@ -12,6 +12,20 @@ from custom_components.home_desk.list_fields import SECTIONS
 # The `pytest-homeassistant` harness registers its pytest plugin by itself
 # (entry point): no `pytest_plugins` line here.
 
+
+@pytest.fixture
+def hass_config_dir(hass_tmp_config_dir: str) -> str:
+    """Give every test its own empty Home Assistant configuration directory.
+
+    pytest-homeassistant defaults it to `<rootdir>/tests/testing_config`, which
+    this repository does not ship: on a fresh checkout the directory does not
+    exist, so `home_desk.exporter` (which writes `home_desk_ecrans.yaml` there)
+    failed with FileNotFoundError, and once Home Assistant had created it, the
+    tests read files a previous run had left behind. This override is the one
+    the harness documents on `hass_tmp_config_dir`.
+    """
+    return hass_tmp_config_dir
+
 # La sous-entree minimale d'identite : `temperature` est requis (ronde 1 de
 # relecture, tache 6 — un champ racine du contrat qu'aucune tache ne portait
 # encore). Reutilisee partout ou un test doit juste franchir cette premiere
