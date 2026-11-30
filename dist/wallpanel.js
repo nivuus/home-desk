@@ -14,14 +14,13 @@
       </div>`}return void 0!==function(e){return kn(e).find(e=>void 0!==e.passages.raison)?.passages.raison}(e)?H`<div class="asp-info">${He().vacuum.singlePass}</div>`:V}function _n(e){const t=He().vacuum;return"load"===e.kind?t.loadFailed:t.launchFailed((null===e.code?void 0:t.reasons[e.code])??t.noAnswer)}function wn(e,t){if("loading"===e.status)return H`<div class="asp-info">${He().vacuum.readingRooms}</div>`;if("failed"===e.status&&!e.robots.length)return H`
       ${e.message?H`<div class="asp-info">${_n(e.message)}</div>`:V}
       <div class="mn-nouveau" @pointerdown=${()=>yn.retry()}>${He().pantry.retry}</div>`;if(!e.robots.length)return H`<div class="asp-info">${He().vacuum.noRooms}</div>`;const n=e.chosen.length>0&&!t&&"sending"!==e.status;return H`
-    ${function(e){const t=e.robots.length>1;return H`${e.robots.map(n=>H`
-    ${t?H`<div class="asp-titre">${n.nom}</div>`:V}
-    <div class="mn-etiquettes" data-mvt="detail:asp-${n.entite}">
-      ${n.pieces.map(t=>{const i=e.chosen.findIndex(e=>e.entite===n.entite&&e.zone===t.zone);return H`
-          <div class="mn-etiquette ${i>=0?"choisie":""}" data-zone-ha=${t.zone}
-               data-mvt="detail:asp-${n.entite}-${t.zone}" data-mvt-swap
+    ${function(e){return H`${e.robots.map(t=>H`
+    <div class="mn-etiquettes" data-robot=${t.entite} data-mvt="detail:asp-${t.entite}">
+      ${t.pieces.map(n=>{const i=e.chosen.findIndex(e=>e.entite===t.entite&&e.zone===n.zone);return H`
+          <div class="mn-etiquette ${i>=0?"choisie":""}" data-zone-ha=${n.zone}
+               data-mvt="detail:asp-${t.entite}-${n.zone}" data-mvt-swap
                data-mvt-etat=${i<0?"-":e.chosen.length>1?String(i+1):"+"}
-               @pointerdown=${()=>yn.toggle(n.entite,t.zone)}>${t.nom}${e.chosen.length>1&&i>=0?H`<span class="asp-rang">${i+1}</span>`:V}</div>`})}
+               @pointerdown=${()=>yn.toggle(t.entite,n.zone)}>${n.nom}${e.chosen.length>1&&i>=0?H`<span class="asp-rang">${i+1}</span>`:V}</div>`})}
     </div>`)}`}(e)}
     ${$n(e)}
     ${e.message?H`<div class="asp-info asp-erreur">${_n(e.message)}</div>`:V}

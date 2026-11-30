@@ -90,11 +90,11 @@ elle reste, inerte, et affiche son libellé. Cinq endroits le respectent, et
 
 | Fichier | Ce qu'il fait |
 |---|---|
-| `rendu/corps.ts:216` | le filtre des commandes de la pièce |
-| `rendu/corps.ts:228` | le **second** filtre (`recetteOuvrable`), qui reprenait ce que le premier venait de laisser passer |
-| `rendu/corps.ts:114` | `ligneSynthese`, qui **sautait** l'entrée |
-| `rendu/tile.ts:168` | l'étiquette, appelée **inconditionnellement** depuis (sortie de `corps.ts` le 2026-09-28, avec toute la tuile) |
-| `rendu/maison.ts:116` | la tuile « Scanner », qui vit dans `extrasMaison` et n'est **pas** rendue par `corps.ts` |
+| `rendu/corps.ts:227-228` | le filtre des commandes de la pièce |
+| `rendu/corps.ts:238-240` | le **second** filtre (`recetteOuvrable`), qui reprenait ce que le premier venait de laisser passer |
+| `rendu/corps.ts:122` | `ligneSynthese`, qui **sautait** l'entrée |
+| `rendu/tile.ts:174` | l'étiquette, appelée **inconditionnellement** depuis (sortie de `corps.ts` le 2026-09-28, avec toute la tuile) |
+| `rendu/maison.ts:129` | la tuile « Scanner », qui vit dans `extrasMaison` et n'est **pas** rendue par `corps.ts` |
 
 `interaction.ts` rend l'appui inerte, et `base.css` retire le retour tactile
 (`.absent`) : une tuile qui accuse réception d'une action qui n'a pas lieu est
@@ -118,7 +118,7 @@ Trois pièces **ont l'air vivantes** et ne le sont pas depuis le 2026-08-02 :
 103-166 de `configuration.yaml`.
 
 Contrôle indépendant : `grep -rn "wallpanel_hero\|wallpanel_moment\|conseil_meteo" app/src/`
-ne rend **qu'une occurrence, en commentaire** (`app/src/modes.ts:94`). Aucune
+ne rend **qu'une occurrence, en commentaire** (`app/src/modes.ts:98`). Aucune
 ligne de l'application ne les lit.
 
 Elles **restent au socle** (décision 3) : `home-desk` ne transporte pas de code
@@ -135,7 +135,7 @@ rien d'autre. **Cette règle est restreinte à `make test`** (décision 8 de
 la spec `docs/superpowers/specs/2026-09-12-config-ecrans-depuis-ha-design.md`),
 pas supprimée : `custom_components/home_desk/` a apporté une **troisième**
 suite, `make test-composant` (`tests/composant/`), qui **est** pytest et
-tire `pytest-homeassistant-custom-component` (Home Assistant complet) —
+tire `pytest-homeassistant` (full Home Assistant; successor of pytest-homeassistant-custom-component) —
 nécessaire pour tester un composant HA, impossible en scripts autonomes.
 La suite vitest de l'application garde sa propre cible, `make test-app`.
 Relevé en relecture finale de branche : cette règle disait encore
