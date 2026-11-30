@@ -12,3 +12,33 @@ jobs:
     uses: nivuus/.github/.github/workflows/security.yml@main
   package:
     uses: nivuus/.github/.github/workflows/ci-package.yml@main
+  app:
+    name: app (vitest + motion bench)
+    runs-on: ubuntu-latest
+    # Playwright's own image, as its CI guide recommends: it carries the
+    # browsers and their system libraries, so the job no longer depends on
+    # the runner's OS (`playwright install --with-deps` refused ubuntu-latest
+    # once it became 26.04). The tag MUST equal the @playwright/test version
+    # pinned in app/package.json - bump both together.
+    container:
+      image: mcr.microsoft.com/playwright:v1.60.0-noble
+      options: --user 1001
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:motion
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: motion-results
+          path: app/test-results/
+          if-no-files-found: ignore
