@@ -128,7 +128,7 @@ function finBalise(s: string, debut: number): number {
  *  zone « dans balise » et zone « hors balise » suit `estOuvertureBalise`/`finBalise` ci-dessus,
  *  pas un simple indexOf de `<`/`>` — voir leurs commentaires pour les deux cas qu'un scan naïf
  *  casse (un `<` isolé dans le texte, un `>` dans un attribut entre guillemets). */
-export function pageAvecMinuteurs(brut: string, v: ContexteMinuteurs): unknown[] {
+export function pageAvecMinuteurs(brut: string, v: ContexteMinuteurs): unknown[] { // policy: allow-fr (legacy name, exported for recette-scinder.ts)
   const morceaux: unknown[] = [];
   let tampon = '';
   const vider = () => { if (tampon !== '') { morceaux.push(unsafeHTML(assainir(tampon))); tampon = ''; } };

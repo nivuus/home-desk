@@ -2,303 +2,268 @@
  *  resulting sub-pages back to the pages the owner wrote.
  *
  *  Split out of `rendu/recette.ts`, which renders the recipe view: this module measures source
- *  units off-screen through the same painting path (`pageAvecMinuteurs`), decides where to cut
- *  (`scinderSelonHauteur`) and never recomposes from painted HTML. */
+ *  units off-screen through the same painting path as the view, decides where to cut, and never
+ *  recomposes from painted HTML. */
 import { html, render } from 'lit';
 import { MOTIF_TAG } from '../recette';
-import { scinderSelonHauteur } from '../scinder';
-import { pageAvecMinuteurs, type ContexteMinuteurs } from './recette';
+import { scinderSelonHauteur as splitByHeight } from '../scinder'; // policy: allow-fr (legacy name of scinder.ts)
+import { pageAvecMinuteurs as paintWithTimers, type ContexteMinuteurs as TimerContext } from './recette'; // policy: allow-fr (legacy names of recette.ts)
 
-/** Découpe le HTML SOURCE (celui qui porte encore les tags `#nom:secondes`, AVANT
- *  `pageAvecMinuteurs`) en unités de premier niveau — un élément OU un nœud texte, jamais du HTML
- *  déjà peint. `DOMParser` (comme `decouperPages`/`assainir`, `src/recette.ts`) traite chaque
- *  enfant direct de `<body>` : un élément devient son `outerHTML` (le tag qu'il contient, s'il en a
- *  un, reste en clair dedans — `pageAvecMinuteurs` le retrouvera au prochain rendu) ; un nœud texte
- *  devient son `textContent` tel quel (c'est LUI qui porte un tag posé ENTRE deux balises, hors de
- *  tout élément). Les nœuds texte purement blancs (mise en forme du HTML source) sont écartés : ils
- *  ne contribuent aucune hauteur ni aucun contenu, seulement du bruit dans la liste d'unités. */
-export function decouperEnUnites(html: string): string[] {
-  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+/** Splits the SOURCE HTML (the one that still carries the `#name:seconds` tags, BEFORE they are
+ *  painted as timer buttons) into top-level units: an element OR a text node, never painted HTML.
+ *  `DOMParser` (like `decouperPages`/`assainir` in `src/recette.ts`) walks every direct child of
+ *  `<body>`: an element becomes its `outerHTML` (a tag inside it stays in clear and is found again
+ *  at the next paint); a text node becomes its `textContent` as is (it is what carries a tag placed
+ *  BETWEEN two elements). Whitespace-only text nodes (source formatting) are dropped: they add no
+ *  height and no content, only noise in the list of units. */
+export function decouperEnUnites(source: string): string[] {
+  const doc = new DOMParser().parseFromString(`<body>${source}</body>`, 'text/html');
   return Array.from(doc.body.childNodes)
-    // Round 2 (revue) : un nœud qui n'est NI élément NI texte (un commentaire `<!-- -->`, écrit à la
-    // main dans une description comme n'importe quel autre HTML de ce fichier) n'a pas
-    // d'`outerHTML` — `(n as Element).outerHTML` y vaut `undefined`, et `.filter(s => s.trim())`
-    // levait alors une `TypeError` sur `undefined.trim`. Reproduit dans un vrai Chromium sur
-    // `<p>A</p><!-- note --><p>B</p>` : la peinture de l'écran LEVAIT, le pire mode de défaillance de
-    // ce projet (un écran mural qui plante plutôt qu'un contenu simplement écrêté). Filtré ICI, avant
-    // le `.map`, plutôt que rattrapé après : un nœud ignoré ne porte de toute façon aucune hauteur ni
-    // aucun contenu affichable — il n'a jamais eu sa place dans la liste d'unités.
+    // Review round 2: a node that is NEITHER an element NOR text (an `<!-- -->` comment, written by
+    // hand in a description like any other HTML) has no `outerHTML`, and the `.trim()` below threw a
+    // `TypeError` on `undefined`. Reproduced in a real Chromium on `<p>A</p><!-- note --><p>B</p>`:
+    // painting the screen THREW, the worst failure of this project (a wall screen that crashes
+    // rather than content merely clipped). Filtered HERE, before the `.map`: such a node carries no
+    // height and nothing displayable, it never belonged in the list of units.
     .filter((n) => n.nodeType === Node.TEXT_NODE || n.nodeType === Node.ELEMENT_NODE)
     .map((n) => (n.nodeType === Node.TEXT_NODE ? (n.textContent ?? '') : (n as Element).outerHTML))
     .filter((s) => s.trim() !== '');
 }
 
-/** Plafond de `.recette-img` (`max-height`, `base.css`) — À GARDER IDENTIQUE à cette règle CSS. */
-const HAUTEUR_MAX_IMG_PX = 140;
+/** Ceiling of `.recette-img` (`max-height`, `base.css`). KEEP IDENTICAL to that CSS rule. */
+const IMAGE_MAX_HEIGHT_PX = 140;
 
-/** Peint `source` HORS ÉCRAN, par le MÊME chemin que la peinture réelle (`pageAvecMinuteurs`, donc
- *  un tag `#nom:secondes` y devient un vrai bouton), dans un conteneur qui reprend la largeur et la
- *  classe `.recette-page` de la vraie zone (même typographie, mêmes paddings — cf. leurs règles
- *  dans `base.css`) mais AUCUNE contrainte de hauteur : c'est justement la hauteur qu'on mesure.
- *  `v` ne sert qu'à `boutonMinuteur` (état encours/inactif, décompte) — la hauteur d'un bouton ne
- *  dépend d'aucun des deux (min-height fixe), seule sa PRÉSENCE compte pour cette mesure. Détruit
- *  son conteneur avant de rendre : rien ne doit rester dans le document au-delà de cet appel. */
-function mesurerHorsEcran(source: string, v: ContexteMinuteurs, largeurPx: number): number {
-  const conteneur = document.createElement('div');
-  conteneur.className = 'recette-page';
-  conteneur.style.cssText =
+type Measure = (source: string, v: TimerContext, widthPx: number) => number;
+
+/** Paints `source` OFF-SCREEN through the SAME path as the real paint (a `#name:seconds` tag
+ *  becomes a real button), in a container that takes the width and the `.recette-page` class of the
+ *  real zone (same typography, same paddings, see `base.css`) but NO height constraint: the height
+ *  is what is measured. `v` only serves the timer buttons, whose height depends on neither of its
+ *  fields (fixed min-height): only their PRESENCE matters here. Removes its container before
+ *  returning: nothing stays in the document past this call. */
+function measureOffscreen(source: string, v: TimerContext, widthPx: number): number {
+  const container = document.createElement('div');
+  container.className = 'recette-page';
+  container.style.cssText =
     `position:absolute; visibility:hidden; pointer-events:none; left:-9999px; top:0; `
-    + `width:${largeurPx}px; height:auto; overflow:visible;`;
-  document.body.appendChild(conteneur);
+    + `width:${widthPx}px; height:auto; overflow:visible;`;
+  document.body.appendChild(container);
   try {
-    render(html`${pageAvecMinuteurs(source, v)}`, conteneur);
-    // Round 2 (revue) : une `<img>` tout juste posée dans le DOM n'a encore AUCUNE hauteur avant que
-    // le réseau ne l'ait chargée (0 px mesurés à la première passe, 140 après chargement, cf. le
-    // rapport de revue) — la mesure devenait alors dépendante de l'état du cache navigateur, pas du
-    // contenu. Ce n'est pas un cas de bord : la quasi-totalité des pages du catalogue porte une
-    // image. On force donc chaque `.recette-img` à son PLAFOND CSS (`max-height`, jamais dépassé,
-    // cf. `HAUTEUR_MAX_IMG_PX`) avant de mesurer : une borne CONSERVATRICE — au pire la coupe tombe
-    // un peu tôt (une image réelle plus petite que 140 px laisserait un peu de marge), jamais trop
-    // tard, et le résultat ne dépend plus jamais du réseau.
-    conteneur.querySelectorAll('img').forEach((img) => {
-      (img as HTMLElement).style.height = `${HAUTEUR_MAX_IMG_PX}px`;
+    render(html`${paintWithTimers(source, v)}`, container);
+    // Review round 2: an `<img>` just put in the DOM has NO height until the network has loaded it
+    // (0 px on the first pass, 140 after loading), so the measure depended on the browser cache,
+    // not on the content, and nearly every page of the catalog carries an image. Each image is
+    // forced to its CSS CEILING before measuring: a CONSERVATIVE bound, the cut may fall a little
+    // early, never too late, and the result never depends on the network.
+    container.querySelectorAll('img').forEach((img) => {
+      (img as HTMLElement).style.height = `${IMAGE_MAX_HEIGHT_PX}px`;
     });
-    return conteneur.offsetHeight;
+    return container.offsetHeight;
   } finally {
-    render(html``, conteneur);
-    document.body.removeChild(conteneur);
+    render(html``, container);
+    document.body.removeChild(container);
   }
 }
 
-/** Sous-découpe la page RÉELLEMENT peinte si elle dépasse la place disponible.
+/** Re-splits the page ACTUALLY painted when it overflows the available room.
  *
- *  M1 (revue tâche 12, round 1) — NE RECOMPOSE JAMAIS DEPUIS DU HTML PEINT. La première version
- *  mesurait `zone.children` (le DOM déjà rendu par `pageAvecMinuteurs`) et recollait leur
- *  `outerHTML` : un tag `#nom:secondes` y avait déjà disparu, remplacé par le `<span
- *  class="recette-minuteur">` peint — recoller CE span produisait un bouton mort (sans
- *  `@pointerdown`, décompte figé) dès qu'une page contenant un tag était sous-découpée, exactement
- *  le cas que cette tâche cible. Et `zone.children` ignore les nœuds texte : un tag posé ENTRE deux
- *  balises (donc porté par un nœud texte de premier niveau) disparaissait purement et simplement de
- *  `pagesRecette` à la prochaine peinture.
+ *  Task 12 review, round 1: NEVER RECOMPOSES FROM PAINTED HTML. The first version measured
+ *  `zone.children` (the DOM already painted) and glued their `outerHTML` back together: a
+ *  `#name:seconds` tag had already been replaced by its painted `<span class="recette-minuteur">`,
+ *  and gluing THAT span back produced a dead button (no `@pointerdown`, frozen countdown) as soon
+ *  as a page holding a tag was re-split. And `zone.children` ignores text nodes: a tag placed
+ *  BETWEEN two elements simply vanished at the next paint.
  *
- *  Cette version repart TOUJOURS de la SOURCE (`pages[page]`, qui porte encore les tags) :
- *  `decouperEnUnites` la découpe en unités de premier niveau (éléments ET nœuds texte),
- *  `mesurerHorsEcran` peint CHAQUE unité isolément pour connaître sa vraie hauteur (mesure DOM :
- *  jsdom rend 0 partout, ce contrôle n'est donc vérifiable que par `outils/verifier-rendu.mjs`),
- *  `scinderSelonHauteur` (tâche 4) décide où couper, et les GROUPES DE CHAÎNES SOURCE (jamais de
- *  HTML peint) sont recollés. Un tag survit donc à la coupe : la page recomposée est re-peinte par
- *  le chemin normal (`rendreVueRecette` → `pageAvecMinuteurs`) à la prochaine `dessiner()`, qui lui
- *  fabrique un bouton vivant, comme n'importe quelle autre page.
+ *  This version ALWAYS starts again from the SOURCE (`pages[page]`, which still carries the tags):
+ *  `decouperEnUnites` splits it into top-level units, `measureOffscreen` paints EACH unit alone to
+ *  learn its real height (a DOM measure: jsdom renders 0 everywhere, so only
+ *  `outils/verifier-rendu.mjs` can check it), `splitByHeight` decides where to cut, and GROUPS OF
+ *  SOURCE STRINGS (never painted HTML) are glued back. A tag survives the cut: the recomposed page
+ *  is painted by the normal path at the next draw, which makes it a live button.
  *
- *  Rend les pages recalculées (à mémoriser par l'appelant) ou `null` si rien ne change : sans ce
- *  `null`, chaque peinture relancerait une peinture, en boucle.
+ *  Returns the recomputed pages (for the caller to keep), or `null` when nothing changes: without
+ *  that `null`, every paint would trigger another paint, in a loop.
  *
- *  `mesurer` est injectable (par défaut `mesurerHorsEcran`) : jsdom rend 0 partout (aucune vraie
- *  mise en page), donc les tests unitaires de cette fonction ne peuvent porter que sur sa LOGIQUE de
- *  regroupement — en substituant un `mesurer` de test qui rend des hauteurs contrôlées — jamais sur
- *  la mesure réelle, qui ne peut être jugée que par `outils/verifier-rendu.mjs` (cf. son en-tête).
+ *  `measure` is injectable (`measureOffscreen` by default): with jsdom, unit tests can only cover
+ *  the GROUPING logic, with a measure that returns controlled heights.
  *
- *  Round 3 (revue) — UNE UNITÉ SEULE QUI DÉBORDE EST SUBDIVISÉE, JAMAIS LAISSÉE TELLE QUELLE.
- *  Mesuré sur les 14 recettes du catalogue sans bloc `.page-recipes` (round 2) : leur description
- *  brute forme alors une seule unité, structurellement incoupable pour ce fichier AVANT ce
- *  correctif — un texte assez long y était écrêté en silence, sans le moindre signal, le pire mode
- *  de défaillance de ce projet. Deux points d'entrée mènent à `subdiviserUnite` : `unites.length < 2`
- *  (toute la page est une seule unité) et un GROUPE d'une seule unité encore trop haute après
- *  `scinderSelonHauteur` (la règle « un élément seul reste seul plutôt qu'une page vide », inchangée
- *  — seul son SORT change désormais). Dans les deux cas, la garantie de terminaison déjà validée par
- *  la revue (le nombre de pages croît strictement à chaque appel réussi) reste vraie : la
- *  subdivision ne réussit qu'en produisant AU MOINS 2 morceaux pour l'unité concernée (sinon elle
- *  échoue et cette unité reste seule, comme avant), donc `morceaux.length` ne peut que croître ou
- *  rester égal à `groupes.length` — jamais descendre en dessous. */
+ *  Review round 3: A SINGLE UNIT THAT OVERFLOWS IS SUBDIVIDED, NEVER LEFT AS IS. Measured on the 14
+ *  recipes of the catalog without a `.page-recipes` block: their raw description forms one single
+ *  unit, which a long enough text clipped silently, without any signal. Two entry points lead to
+ *  `subdivideUnit`: `units.length < 2` (the whole page is one unit) and a GROUP of a single unit
+ *  still too tall after `splitByHeight`. In both cases termination holds: a subdivision only
+ *  succeeds with AT LEAST 2 pieces, so the number of pages grows strictly on every successful call. */
 export function reScinder(
-  racine: ParentNode, pages: string[], page: number, v: ContexteMinuteurs,
-  mesurer: MesureFn = mesurerHorsEcran,
+  root: ParentNode, pages: string[], page: number, v: TimerContext,
+  measure: Measure = measureOffscreen,
 ): string[] | null {
-  const zone = racine.querySelector('.recette-page') as HTMLElement | null;
+  const zone = root.querySelector('.recette-page') as HTMLElement | null;
   if (!zone) return null;
   if (zone.scrollHeight <= zone.clientHeight) return null;
-  const unites = decouperEnUnites(pages[page] ?? '');
-  const dispo = zone.clientHeight;
-  const largeur = zone.clientWidth;
+  const units = decouperEnUnites(pages[page] ?? '');
+  const room = zone.clientHeight;
+  const width = zone.clientWidth;
 
-  if (unites.length < 2) {
-    // Toute la page est une seule unité (le cas des 14 recettes sans `.page-recipes`, round 2) :
-    // rien à REGROUPER, mais elle peut encore être SUBDIVISÉE en elle-même.
-    const sousUnites = subdiviserUnite(unites[0] ?? '', dispo, mesurer, v, largeur);
-    if (sousUnites.length < 2) return null;   // insubdivisible (par ex. un seul mot géant) : filet
-    return [...pages.slice(0, page), ...sousUnites, ...pages.slice(page + 1)];
+  if (units.length < 2) {
+    // The whole page is one unit (the 14 recipes without `.page-recipes`): nothing to GROUP, but it
+    // can still be SUBDIVIDED in itself.
+    const pieces = subdivideUnit(units[0] ?? '', room, measure, v, width);
+    if (pieces.length < 2) return null;   // cannot be subdivided (one giant word, say): safety net
+    return [...pages.slice(0, page), ...pieces, ...pages.slice(page + 1)];
   }
 
-  const hauteurs = unites.map((u) => mesurer(u, v, largeur));
-  const groupes = scinderSelonHauteur(hauteurs, dispo);
-  if (groupes.length < 2) return null;
-  const morceaux = groupes.flatMap((g) => {
-    // Une unité SEULE plus haute que `dispo` (`scinderSelonHauteur` la laisse alors seule sur son
-    // groupe, cf. son commentaire) : on tente de la subdiviser avant de l'accepter telle quelle.
-    if (g.length === 1 && hauteurs[g[0]] > dispo) {
-      const sous = subdiviserUnite(unites[g[0]], dispo, mesurer, v, largeur);
-      if (sous.length >= 2) return sous;
+  const heights = units.map((u) => measure(u, v, width));
+  const groups = splitByHeight(heights, room);
+  if (groups.length < 2) return null;
+  const chunks = groups.flatMap((g) => {
+    // A SINGLE unit taller than `room` (`splitByHeight` then leaves it alone in its group): try to
+    // subdivide it before accepting it as is.
+    if (g.length === 1 && heights[g[0]] > room) {
+      const pieces = subdivideUnit(units[g[0]], room, measure, v, width);
+      if (pieces.length >= 2) return pieces;
     }
-    return [g.map((i) => unites[i]).join('')];
+    return [g.map((i) => units[i]).join('')];
   });
-  if (morceaux.length < 2) return null;
-  return [...pages.slice(0, page), ...morceaux, ...pages.slice(page + 1)];
+  if (chunks.length < 2) return null;
+  return [...pages.slice(0, page), ...chunks, ...pages.slice(page + 1)];
 }
 
-type MesureFn = (source: string, v: ContexteMinuteurs, largeurPx: number) => number;
-
-/** Extrait la balise ENVELOPPANTE d'une unité (`<p>…</p>`, `<h3>…</h3>`…) et son texte intérieur —
- *  SANS son balisage interne (round 3, limite ASSUMÉE et consignée pour la revue finale : un
- *  `<strong>`/`<em>` imbriqué ne survit pas à une subdivision, exactement le même « round-trip non
- *  exact » déjà noté au round 2). Une unité SANS balise enveloppante simple (un nœud texte brut, ou
- *  une balise qui ne s'ouvre/ferme pas proprement autour de tout son contenu — `<img>` par exemple)
- *  rend `ouvre`/`ferme` vides : la subdivision travaille alors directement sur le texte brut. `null`
- *  quand l'unité n'a NI texte exploitable NI balise simple (ex. `<img>` seule) : rien de sûr à
- *  subdiviser, `subdiviserUnite` l'accepte alors telle quelle. */
-function decomposerBalise(unite: string): { ouvre: string; ferme: string; texte: string } | null {
-  const brut = unite.trim();
-  if (!brut.startsWith('<')) return { ouvre: '', ferme: '', texte: unite };
-  const m = /^(<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>)([\s\S]*)<\/\2>\s*$/.exec(brut);
+/** The WRAPPING element of a unit (`<p>…</p>`, `<h3>…</h3>`…) and its inner text, WITHOUT its inner
+ *  markup (review round 3, an ACCEPTED limit: a nested `<strong>`/`<em>` does not survive a
+ *  subdivision). A unit WITHOUT a simple wrapping element (raw text, or an element that does not
+ *  open and close cleanly around all its content) gets empty `open`/`close`: the subdivision then
+ *  works on the raw text. `null` when the unit has NEITHER usable text NOR a simple element (a lone
+ *  `<img>`): nothing safe to subdivide, `subdivideUnit` keeps it as is. */
+function unwrapElement(unit: string): { open: string; close: string; text: string } | null {
+  const trimmed = unit.trim();
+  if (!trimmed.startsWith('<')) return { open: '', close: '', text: unit };
+  const m = /^(<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>)([\s\S]*)<\/\2>\s*$/.exec(trimmed);
   if (!m) return null;
-  const [, ouvre, tag, interieur] = m;
-  const doc = new DOMParser().parseFromString(`<body>${interieur}</body>`, 'text/html');
-  return { ouvre, ferme: `</${tag}>`, texte: doc.body.textContent ?? '' };
+  const [, open, tag, inner] = m;
+  const doc = new DOMParser().parseFromString(`<body>${inner}</body>`, 'text/html');
+  return { open, close: `</${tag}>`, text: doc.body.textContent ?? '' };
 }
 
-/** Les plages `[début, fin)` occupées par chaque occurrence de `MOTIF_TAG` dans `texte`. Round 4
- *  (revue) — AUCUNE coupe (phrase ou mot) ne doit jamais tomber À L'INTÉRIEUR de l'une d'elles :
- *  `MOTIF_TAG` (`#([^#\n]+?):(\d+)`, `src/recette.ts`) autorise TOUT caractère dans le nom d'un tag
- *  sauf `#` et le saut de ligne — espaces ET ponctuation de fin de phrase comprises. Vérifié par le
- *  propriétaire, puis recompté le 2026-08-17 : 62 des 98 VRAIS tags du catalogue
- *  (ceux du scan hors balise, cf. `pageAvecMinuteurs` — et non les 102 correspondances du scan naïf,
- *  qui comptent en plus 4 faux positifs d'attribut) ont une espace dans leur nom
- *  (« Cabillaud face 1 », « Crêpe face 1 »…) — la norme, pas l'exception. Une coupe par mots naïve
- *  romprait un tel tag en plusieurs mots, dont AUCUN ne matcherait plus `MOTIF_TAG` au prochain
- *  rendu (`pageAvecMinuteurs`) : le tag redevient du texte nu, exactement la classe « bouton mort »
- *  que le round 1 avait déjà fermée pour la RECOMPOSITION de pages — rouverte ici par la
- *  SUBDIVISION du round 3, faute d'avoir vérifié le format réel des tags avant d'écrire la coupe. */
-function plagesDeTags(texte: string): { debut: number; fin: number }[] {
-  return Array.from(texte.matchAll(MOTIF_TAG))
-    .map((m) => ({ debut: m.index ?? 0, fin: (m.index ?? 0) + m[0].length }));
+/** The `[start, end)` ranges each `MOTIF_TAG` match takes in `text`. Review round 4: NO cut
+ *  (sentence or word) may ever fall INSIDE one of them. `MOTIF_TAG` (`#([^#\n]+?):(\d+)`,
+ *  `src/recette.ts`) allows ANY character in a tag name but `#` and newline, spaces and sentence
+ *  punctuation included. Counted on 2026-08-17: 62 of the 98 REAL tags of the catalog have a space
+ *  in their name, the norm rather than the exception. A naive word cut would break such a tag into
+ *  words of which NONE matches `MOTIF_TAG` at the next paint: the tag becomes plain text, the
+ *  "dead button" class round 1 had already closed for page RECOMPOSITION. */
+function tagRanges(text: string): { start: number; end: number }[] {
+  return Array.from(text.matchAll(MOTIF_TAG))
+    .map((m) => ({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length }));
 }
 
-/** Découpe `texte` à chaque occurrence de `separateur` (un `RegExp` global), sauf celles qui
- *  tomberaient ENTIÈREMENT à l'intérieur d'une plage de tag (`plagesDeTags`) — ces frontières-là sont
- *  ignorées, comme si elles n'existaient pas, laissant le texte de part et d'autre dans le MÊME
- *  segment (donc le tag, lui, intact). Une frontière pile au bord d'un tag (juste avant `#`, juste
- *  après les chiffres) reste autorisée : elle ne mord sur rien. */
-function decouperAuxSeparateurs(texte: string, separateur: RegExp): string[] {
-  const plages = plagesDeTags(texte);
+/** Cuts `text` at every match of `separator` (a global `RegExp`), except those falling ENTIRELY
+ *  inside a tag range (`tagRanges`): those boundaries are ignored, leaving the text on both sides in
+ *  the SAME segment, and the tag intact. A boundary right at the edge of a tag (just before `#`,
+ *  just after the digits) stays allowed: it bites into nothing. */
+function splitAtSeparators(text: string, separator: RegExp): string[] {
+  const ranges = tagRanges(text);
   const segments: string[] = [];
-  let debut = 0;
-  for (const m of texte.matchAll(separateur)) {
-    const debutSep = m.index ?? 0;
-    const finSep = debutSep + m[0].length;
-    if (plages.some((p) => debutSep >= p.debut && finSep <= p.fin)) continue;   // couperait un tag
-    segments.push(texte.slice(debut, debutSep));
-    debut = finSep;
+  let start = 0;
+  for (const m of text.matchAll(separator)) {
+    const sepStart = m.index ?? 0;
+    const sepEnd = sepStart + m[0].length;
+    if (ranges.some((r) => sepStart >= r.start && sepEnd <= r.end)) continue;   // would cut a tag
+    segments.push(text.slice(start, sepStart));
+    start = sepEnd;
   }
-  segments.push(texte.slice(debut));
+  segments.push(text.slice(start));
   return segments.filter((s) => s !== '');
 }
 
-/** Frontières de PHRASES : après un `.`, `!` ou `?` suivi d'une espace — la ponctuation reste
- *  attachée à la phrase qui précède (une consigne coupée entre deux phrases reste lisible), l'espace
- *  elle-même est consommée par la coupe et reconstituée au recollage (`grouperParHauteur`, séparateur
- *  `' '`). Jamais à l'intérieur d'un tag (`decouperAuxSeparateurs`) : `MOTIF_TAG` n'interdit `.`/`!`/
- *  `?` nulle part dans un nom, même si aucun des 98 tags réels observés n'en porte aujourd'hui —
- *  cette coupe-ci ne suppose rien, elle vérifie. */
-function decouperEnPhrases(texte: string): string[] {
-  return decouperAuxSeparateurs(texte, /(?<=[.!?])\s+/g);
+/** SENTENCE boundaries: after `.`, `!` or `?` followed by whitespace. The punctuation stays with the
+ *  sentence before it; the whitespace is consumed by the cut and restored when gluing
+ *  (`groupByHeight`, separator `' '`). Never inside a tag (`splitAtSeparators`): `MOTIF_TAG` forbids
+ *  `.`/`!`/`?` nowhere in a name, so this cut assumes nothing, it checks. */
+function splitIntoSentences(text: string): string[] {
+  return splitAtSeparators(text, /(?<=[.!?])\s+/g);
 }
 
-/** Frontières de MOTS : dernier recours, quand une phrase unique est déjà trop haute à elle seule —
- *  jamais de coupe à l'intérieur d'un mot, et jamais à l'intérieur d'un tag (`decouperAuxSeparateurs`)
- *  — c'est ICI que la casse du round 3 se produisait : un tag à nom espacé, encore entier après la
- *  coupe par phrases (aucune ponctuation de fin de phrase dedans), se faisait rompre par la coupe
- *  par mots, qui ne connaissait pas `MOTIF_TAG`. */
-function decouperEnMots(texte: string): string[] {
-  return decouperAuxSeparateurs(texte, /\s+/g);
+/** WORD boundaries: the last resort, when a single sentence is already too tall on its own. Never
+ *  inside a word, never inside a tag (`splitAtSeparators`): this is where round 3 broke, a tag with
+ *  a spaced name, still whole after the sentence cut, was broken by a word cut that did not know
+ *  `MOTIF_TAG`. */
+function splitIntoWords(text: string): string[] {
+  return splitAtSeparators(text, /\s+/g);
 }
 
-/** Regroupe des segments (phrases ou mots) dans `ouvre…ferme`, en mesurant la hauteur CUMULÉE au fil
- *  de l'eau (jamais la hauteur d'un segment isolé — le texte réel s'enchaîne dans le même bloc, sa
- *  hauteur ne se déduit pas d'une somme de hauteurs mesurées séparément, contrairement aux unités de
- *  premier niveau de `reScinder`). Un seul segment qui dépasse déjà `dispo` à lui seul reste seul sur
- *  son groupe (même filet que `scinderSelonHauteur`) : le groupe résultant compte alors 1, signalant
- *  à l'appelant qu'il faut retenter à un grain plus fin (ou abandonner). */
-function grouperParHauteur(
-  segments: string[], ouvre: string, ferme: string, dispo: number,
-  mesurer: MesureFn, v: ContexteMinuteurs, largeur: number,
+/** Groups segments (sentences or words) inside `open…close`, measuring the CUMULATED height as it
+ *  goes (never the height of a segment alone: running text flows in one block, its height is not a
+ *  sum of separately measured heights, unlike the top-level units of `reScinder`). A single segment
+ *  already taller than `room` stays alone in its group (same net as `splitByHeight`): the result
+ *  then counts 1, telling the caller to try a finer grain, or give up. */
+function groupByHeight(
+  segments: string[], open: string, close: string, room: number,
+  measure: Measure, v: TimerContext, width: number,
 ): string[] {
-  if (segments.length === 0) return [`${ouvre}${ferme}`];
-  const groupes: string[] = [];
-  let courant = '';
+  if (segments.length === 0) return [`${open}${close}`];
+  const groups: string[] = [];
+  let current = '';
   for (const segment of segments) {
-    const essai = courant ? `${courant} ${segment}` : segment;
-    if (courant !== '' && mesurer(`${ouvre}${essai}${ferme}`, v, largeur) > dispo) {
-      groupes.push(`${ouvre}${courant}${ferme}`);
-      courant = segment;
+    const candidate = current ? `${current} ${segment}` : segment;
+    if (current !== '' && measure(`${open}${candidate}${close}`, v, width) > room) {
+      groups.push(`${open}${current}${close}`);
+      current = segment;
     } else {
-      courant = essai;
+      current = candidate;
     }
   }
-  groupes.push(`${ouvre}${courant}${ferme}`);
-  return groupes;
+  groups.push(`${open}${current}${close}`);
+  return groups;
 }
 
-/** Subdivise une unité SOURCE trop haute pour tenir seule dans `dispo`, d'abord aux frontières de
- *  phrases, à défaut (une phrase unique interminable) aux frontières de mots — jamais au milieu d'un
- *  mot. Rend `[unite]` (échec, l'appelant l'accepte alors telle quelle, comme avant ce correctif)
- *  quand ni l'un ni l'autre ne produit plus d'un morceau — un seul mot géant, par exemple. Le
- *  balisage enveloppant de l'unité, s'il en avait un, est préservé sur CHAQUE morceau (`<p>` reste
- *  `<p>`, jamais du texte nu) — cf. `decomposerBalise`. */
-function subdiviserUnite(
-  unite: string, dispo: number, mesurer: MesureFn, v: ContexteMinuteurs, largeur: number,
+/** Subdivides a SOURCE unit too tall to fit alone in `room`: at sentence boundaries first, failing
+ *  that (one endless sentence) at word boundaries, never mid-word. Returns `[unit]` (failure: the
+ *  caller keeps it as is) when neither gives more than one piece, a single giant word for instance.
+ *  The unit's wrapping element, if any, is kept on EACH piece (`<p>` stays `<p>`, never plain text),
+ *  see `unwrapElement`. */
+function subdivideUnit(
+  unit: string, room: number, measure: Measure, v: TimerContext, width: number,
 ): string[] {
-  const decompose = decomposerBalise(unite);
-  if (!decompose) return [unite];
-  const { ouvre, ferme, texte } = decompose;
-  const parPhrases = grouperParHauteur(decouperEnPhrases(texte), ouvre, ferme, dispo, mesurer, v, largeur);
-  if (parPhrases.length >= 2) return parPhrases;
-  const parMots = grouperParHauteur(decouperEnMots(texte), ouvre, ferme, dispo, mesurer, v, largeur);
-  return parMots.length >= 2 ? parMots : [unite];
+  const unwrapped = unwrapElement(unit);
+  if (!unwrapped) return [unit];
+  const { open, close, text } = unwrapped;
+  const bySentence = groupByHeight(splitIntoSentences(text), open, close, room, measure, v, width);
+  if (bySentence.length >= 2) return bySentence;
+  const byWord = groupByHeight(splitIntoWords(text), open, close, room, measure, v, width);
+  return byWord.length >= 2 ? byWord : [unit];
 }
 
-/** Étend une table `pageSourceIndex` (`demarrage.ts`) pour suivre une sous-découpe : `reScinder`
- *  vient de remplacer `pages[page]` par plusieurs sous-pages (`pages.length` valait `longueurAvant`,
- *  vaut maintenant `longueurApres`) — les nouvelles héritent TOUTES du MÊME index de page SOURCE que
- *  la page dont elles sont issues, jamais un nouvel index. C'est cette table que `memoriserRecette`
- *  (`demarrage.ts`) consulte pour PERSISTER un index qui survit à un redémarrage : au redémarrage,
- *  `pagesRecette` est reconstruite depuis les pages source grossières (`decouperPages`), jamais
- *  depuis une sous-découpe qui dépend d'une mesure DOM absente du stockage — persister l'index FIN
- *  ferait reprendre sur la mauvaise étape dès qu'une coupe a eu lieu avant l'écriture.
+/** Extends a `pageSourceIndex` table (`demarrage.ts`) to follow a re-split: `reScinder` has just
+ *  replaced `pages[page]` with several sub-pages (`pages.length` was `lengthBefore`, is now
+ *  `lengthAfter`). The new ones ALL inherit the SAME source page index as the page they come from,
+ *  never a new index. `memoriserRecette` (`demarrage.ts`) reads this table to PERSIST an index that
+ *  survives a restart: on restart the pages are rebuilt from the coarse source pages, never from a
+ *  re-split that depends on a DOM measure storage does not hold, so persisting the FINE index would
+ *  resume on the wrong step as soon as a cut happened before the write.
  *
- *  Pure, sans DOM : testable directement, contrairement à `reScinder` lui-même. */
+ *  Pure, without DOM: testable directly, unlike `reScinder` itself. */
 export function etendreIndexSource(
-  index: number[], page: number, longueurAvant: number, longueurApres: number,
+  index: number[], page: number, lengthBefore: number, lengthAfter: number,
 ): number[] {
-  const ajoutees = longueurApres - longueurAvant + 1;
-  return [...index.slice(0, page), ...Array(ajoutees).fill(index[page]), ...index.slice(page + 1)];
+  const added = lengthAfter - lengthBefore + 1;
+  return [...index.slice(0, page), ...Array(added).fill(index[page]), ...index.slice(page + 1)];
 }
 
-/** Le « Étape N/T » du bloc RÉDUIT (`rendreRecetteReduite`, `rendu/defaut.ts`), compté en pages
- *  SOURCE — celles que le propriétaire a écrites — et jamais en sous-pages.
+/** The "Step N/T" of the COLLAPSED block (`rendreRecetteReduite`, `rendu/defaut.ts`), counted in
+ *  SOURCE pages, the ones the owner wrote, never in sub-pages.
  *
- *  REVUE FINALE (2026-08-17) : `demarrage.ts` annonçait `pagesRecette.length`, c'est-à-dire la
- *  version SOUS-DÉCOUPÉE, et affichait donc « Étape 2/4 » sur une recette de 3 étapes — un total qui
- *  change avec la hauteur du texte peint. Le spec (§4) est explicite : « une "étape" est une page de
- *  la recette, jamais un découpage propre à l'app ». `index` (`pageSourceIndex`, `demarrage.ts`) est
- *  la table qui porte la correspondance, et elle a TOUJOURS la même longueur que `pagesRecette`
- *  (posée par identité à l'ouverture, étendue par `etendreIndexSource` ci-dessus, qui rend
- *  exactement `longueurApres` entrées) : le bornage de la page lue se fait donc sur `index` lui-même.
+ *  Final review (2026-08-17): `demarrage.ts` announced the length of the RE-SPLIT pages, and so
+ *  showed "Step 2/4" on a 3-step recipe, a total that changed with the height of the painted text.
+ *  The spec (§4) is explicit: a step is a page of the recipe, never a cut of the app's own. `index`
+ *  (`pageSourceIndex`, `demarrage.ts`) holds the mapping and ALWAYS has the same length as the
+ *  pages (identity on opening, extended by `etendreIndexSource` above, which returns exactly
+ *  `lengthAfter` entries): the page read is therefore bounded on `index` itself.
  *
- *  Pure, sans DOM, pour la même raison qu'`etendreIndexSource` : `reScinder` ne peut être exercée
- *  que par `outils/verifier-rendu.mjs` (jsdom ne mesure aucune hauteur), mais le COMPTE, lui, se
- *  vérifie ici. `index` vide (description vide, aucune page) rend « 1/1 », jamais « 0/1 » ni
- *  « 1/0 ». */
+ *  Pure, without DOM, for the same reason as `etendreIndexSource`: `reScinder` can only be
+ *  exercised by `outils/verifier-rendu.mjs` (jsdom measures no height), but the COUNT is checked
+ *  here. An empty `index` (empty description, no page) gives "1/1", never "0/1" nor "1/0". */
 export function etapeSource(index: number[], page: number): { etape: number; total: number } {
   const total = Math.max(1, new Set(index).size);
-  const lue = Math.max(0, Math.min(page, index.length - 1));
-  return { etape: Math.min((index[lue] ?? lue) + 1, total), total };
+  const read = Math.max(0, Math.min(page, index.length - 1));
+  return { etape: Math.min((index[read] ?? read) + 1, total), total };
 }
