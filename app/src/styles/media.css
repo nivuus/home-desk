@@ -27,7 +27,8 @@
    through the offset chain up to `.carte` (`cards.css`). No transition: the level follows the
    finger. */
 .media-volume { display: flex; align-items: center; column-gap: 12px; min-height: 44px; }
-.media-vol-icone { flex: none; display: flex; }
+/* `.media` outranks the tone box's `display: block` (`cards.css`): no line box around the svg. */
+.media .media-vol-icone { flex: none; display: flex; }
 .media-vol-piste { flex: 1; min-width: 0; align-self: stretch; min-height: 44px; position: relative;
   touch-action: none; }
 .media-vol-piste::before, .media-vol-plein { content: ""; position: absolute; left: 0; top: 50%;

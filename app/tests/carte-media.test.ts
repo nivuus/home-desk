@@ -130,7 +130,7 @@ describe('media card — layout', () => {
   it('every text carries a tone box', () => {
     const boites = Array.from(rendre(BASE).querySelectorAll('[data-tone-box]'))
       .map((e) => e.className.split(' ')[0]);
-    expect(boites).toEqual(['etiquette', 'titre', 'sous-titre', 'media-ecoule', 'media-reste', 'media-niveau-texte']);
+    expect(boites).toEqual(['etiquette', 'titre', 'sous-titre', 'media-ecoule', 'media-reste', 'media-vol-icone', 'media-niveau-texte']);
   });
 
   it('no text box has a plate any more (refused on 2026-10-28)', () => {

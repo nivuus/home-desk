@@ -119,6 +119,10 @@ const CASES = [
   { poster: 'claire', options: { css: '.media .titre { background: #f0f0f0; }' },
     expected: (j) => !j.ok && /text on a plate/.test(j.reason),
     what: 'COUNTER-PROOF: a plate put back behind the title must be flagged' },
+  { poster: 'claire', options: { css: '.media .media-vol-icone { color: #fff !important; }' },
+    // The speaker is the one tone box with no text: the check names it `""`.
+    expected: (j) => !j.ok && /text contrast under 5:1 \(""/.test(j.reason),
+    what: 'COUNTER-PROOF: a white speaker on the light poster must be flagged (the icon is measured)' },
   { poster: 'moyenne', options: { script: 'cjk', top: HEIGHT - BLOC_CARTE },
     expected: pass,
     what: `CJK title and subtitle, room name too long for the label: within its ${BLOC_CARTE} px budget` },
@@ -183,7 +187,8 @@ export async function autoTestCarteMedia(nav) {
   console.log('Media card auto-test passed: the five posters pass on their computed tones, the '
     + 'mid-tone one only through its dimming, a CJK card fits its budget, a stack keeps it with solid '
     + 'dots, and a row under the card, overlapping or low-contrast dots, the undimmed mid-tone poster, '
-    + 'the unblurred stripes, a plate behind a text, the line-height-normal card, the translucent '
+    + 'the unblurred stripes, a plate behind a text, a white speaker on a light poster, the '
+    + 'line-height-normal card, the translucent '
     + 'disc, the see-through disc and the low-contrast icon are flagged.');
   return 0;
 }

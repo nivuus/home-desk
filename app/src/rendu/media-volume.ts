@@ -44,8 +44,7 @@ const THROTTLE_MS = 150;
 export const PENDING_MS = 3000;
 
 /** The level asked for, per entity, while the finger slides and then while Home Assistant has
- *  not reached it. Kept by entity, not in the handlers: every move repaints, and a repaint
- *  installs new handlers. The RENDER shows `level`, so a late echo of an intermediate value
+ *  not reached it. The RENDER shows `level`, so a late echo of an intermediate value
  *  (every `volume_set` comes back as a state change and a redraw) never moves the shown level
  *  backwards, and the next slide starts from it. `sent`/`sentAt`: the last level sent and when
  *  (`sentAt` null: nothing sent by this entry yet). */
@@ -69,43 +68,75 @@ function shownLevel(entity: string, published: number): number {
   return p.level;
 }
 
-/** A settable player's bar. */
-function settable(act: Act, repaint: () => void, entity: string, published: number,
-  now: () => number): SlideHandlers {
-  const send = (p: Pending, level: number): void => {
-    p.sent = level;
-    p.sentAt = now();
-    act('media_player', 'volume_set', entity, { volume_level: level });
+/** The slide in progress, at most one: one finger on one card (like the camera's `shown`,
+ *  `cards/printer-camera.ts`). It is kept here, not in the handlers, because every move repaints
+ *  and a repaint installs new handlers; and it names the player the slide STARTED on, because a
+ *  repaint may hand the same track to another player mid-slide (another source took the card):
+ *  the rest of the slide must neither be sent to that one nor strand the first one's level.
+ *  - `level`: a settable player, its `pending` entry;
+ *  - `steps`: a step-only player, the steps already sent by this slide. */
+type Slide =
+  | { kind: 'level'; entity: string; p: Pending }
+  | { kind: 'steps'; entity: string; sent: number };
+let slide: Slide | null = null;
+
+/** Where a step-only slide starts on its 0..1 scale: the middle, so it can go both ways. Its
+ *  value is only a measure of the finger's travel, turned into whole steps; it is never shown. */
+const STEP_ORIGIN = 0.5;
+
+/** A settable player's slide starts from the level on screen: a level still pending, or the
+ *  published one. */
+function startLevel(entity: string, published: number): Slide {
+  let p = pending.get(entity);
+  if (p !== undefined) {
+    clearTimeout(p.expiry);
+    p.sliding = true;
+  } else {
+    p = { level: published, sliding: true, sent: published, sentAt: null };
+    pending.set(entity, p);
+  }
+  return { kind: 'level', entity, p };
+}
+
+/** The handlers of a volume track. Only `start` belongs to the render that saw the contact;
+ *  the moves and the end act on `slide`, whichever render's handlers receive them. */
+function bar(start: () => Slide, act: Act, repaint: () => void, now: () => number): SlideHandlers {
+  const send = (s: Slide & { kind: 'level' }, level: number): void => {
+    s.p.sent = level;
+    s.p.sentAt = now();
+    act('media_player', 'volume_set', s.entity, { volume_level: level });
   };
   return slideBar({
     step: 1 / GRID,
-    // The slide starts from the level on screen: a level still pending, or the published one.
     start: () => {
-      const p = pending.get(entity);
-      if (p !== undefined) {
-        clearTimeout(p.expiry);
-        p.sliding = true;
-        return p.level;
-      }
-      pending.set(entity, { level: published, sliding: true, sent: published, sentAt: null });
-      return published;
+      slide = start();
+      return slide.kind === 'level' ? slide.p.level : STEP_ORIGIN;
     },
     onMove: (v) => {
-      const p = pending.get(entity);
-      if (p === undefined) return;
-      p.level = v;
-      if (v !== p.sent && (p.sentAt === null || now() - p.sentAt >= THROTTLE_MS)) send(p, v);
+      const s = slide;
+      if (s === null) return;
+      if (s.kind === 'steps') {
+        const target = Math.round((v - STEP_ORIGIN) * GRID);
+        const service = target > s.sent ? 'volume_up' : 'volume_down';
+        for (let i = 0; i < Math.abs(target - s.sent); i++) act('media_player', service, s.entity);
+        s.sent = target;
+        return;
+      }
+      s.p.level = v;
+      if (v !== s.p.sent && (s.p.sentAt === null || now() - s.p.sentAt >= THROTTLE_MS)) send(s, v);
       repaint();
     },
     onEnd: (v) => {
-      const p = pending.get(entity);
-      if (p === undefined || !p.sliding) return;
+      const s = slide;
+      slide = null;
+      if (s === null || s.kind === 'steps') return;
+      const { entity, p } = s;
       p.sliding = false;
       p.level = v;
-      if (v !== p.sent) send(p, v);
+      if (v !== p.sent) send(s, v);
       if (p.sentAt === null) {
         // A tap, or a slide that changed nothing: nothing was asked, nothing waits for HA.
-        pending.delete(entity);
+        if (pending.get(entity) === p) pending.delete(entity);
       } else {
         p.expiry = setTimeout(() => {
           if (pending.get(entity) === p) pending.delete(entity);
@@ -117,35 +148,11 @@ function settable(act: Act, repaint: () => void, entity: string, published: numb
   });
 }
 
-/** The steps already sent by the slide in progress, per step-only entity (kept out of the
- *  handlers for the same reason as `pending`). */
-const stepsSent = new Map<string, number>();
-
-/** Where a step-only slide starts on its 0..1 scale: the middle, so it can go both ways. */
-const STEP_ORIGIN = 0.5;
-
-/** A step-only player's bar: the slide's value is only a measure of the finger's travel, turned
- *  into whole steps; it is never shown. */
-function stepOnly(act: Act, entity: string): SlideHandlers {
-  return slideBar({
-    step: 1 / GRID,
-    start: () => { stepsSent.set(entity, 0); return STEP_ORIGIN; },
-    onMove: (v) => {
-      const target = Math.round((v - STEP_ORIGIN) * GRID);
-      const done = stepsSent.get(entity) ?? 0;
-      const service = target > done ? 'volume_up' : 'volume_down';
-      for (let i = 0; i < Math.abs(target - done); i++) act('media_player', service, entity);
-      stepsSent.set(entity, target);
-    },
-    onEnd: () => { stepsSent.delete(entity); },
-  });
-}
-
 const percent = (level: number): string => `${Math.round(level * 100)} %`;
 
 /** The track takes the finger: its width is the full scale (`slideBar` measures it). */
 function track(h: SlideHandlers, level: boolean): TemplateResult {
-  return html`<div class="media-vol-piste" data-mvt="detail:volume"
+  return html`<div class="media-vol-piste"
     @pointerdown=${h.onpointerdown} @pointermove=${h.onpointermove}
     @pointerup=${h.onpointerup} @pointercancel=${h.onpointercancel}
     >${level ? html`<div class="media-vol-plein"></div><div class="media-vol-pouce"></div>` : ''}</div>`;
@@ -153,8 +160,12 @@ function track(h: SlideHandlers, level: boolean): TemplateResult {
 
 /* `data-own-gesture` is `OWN_GESTURE_ATTR` (`stack/slide-bar.ts`), written out because lit binds
    no attribute NAME; the tests read it through the constant. It sits on the whole row, so a
-   finger that lands on the speaker or the level next to the bar does not swipe the card either. */
-const speaker = html`<span class="media-vol-icone">${icone('volume')}</span>`;
+   finger that lands on the speaker or the level next to the bar does not swipe the card either.
+   The motion mark sits on the row too (like `detail:media-progression`), so the speaker, the bar
+   and the level enter and leave as one detail; a slide moves no marked element. */
+/* The speaker is drawn straight on the poster, so it is a tone box like a text: the tones are
+   computed for the pixels under it and the render check measures it at the text's 5:1. */
+const speaker = html`<span class="media-vol-icone" data-tone-box>${icone('volume')}</span>`;
 
 export function volumeRow(
   v: SourceResolue['volume'], act: Act, repaint: () => void,
@@ -163,14 +174,15 @@ export function volumeRow(
 ): TemplateResult | '' {
   if (v === undefined) return '';
   if (v.parPas) {
-    return html`<div class="media-volume" data-own-gesture>
-      ${speaker}${track(stepOnly(act, v.entite), false)}
+    return html`<div class="media-volume" data-own-gesture data-mvt="detail:volume">
+      ${speaker}${track(bar(() => ({ kind: 'steps', entity: v.entite, sent: 0 }), act, repaint, now), false)}
     </div>`;
   }
   if (v.niveau === undefined) return '';
-  const level = shownLevel(v.entite, v.niveau);
-  return html`<div class="media-volume" data-own-gesture style="--niveau:${level}">
-    ${speaker}${track(settable(act, repaint, v.entite, v.niveau, now), true)}
+  const published = v.niveau;
+  const level = shownLevel(v.entite, published);
+  return html`<div class="media-volume" data-own-gesture data-mvt="detail:volume" style="--niveau:${level}">
+    ${speaker}${track(bar(() => startLevel(v.entite, published), act, repaint, now), true)}
     <div class="media-niveau-texte" data-tone-box>${percent(level)}</div>
   </div>`;
 }

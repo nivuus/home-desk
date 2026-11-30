@@ -155,6 +155,7 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
     const m = mount('media_player.render', 0.17);
     const row = m.host.querySelector<HTMLElement>('.media-volume')!;
     expect(row.hasAttribute(OWN_GESTURE_ATTR)).toBe(true);
+    expect(row.getAttribute('data-mvt')).toBe('detail:volume');
     expect(row.querySelector('.media-vol-icone svg')).not.toBeNull();
     expect(row.querySelector('.media-vol-piste .media-vol-plein')).not.toBeNull();
     expect(row.querySelector('.media-vol-piste .media-vol-pouce')).not.toBeNull();
@@ -259,6 +260,35 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
     expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.3]]);
     vi.advanceTimersByTime(PENDING_MS);
     expect(m.shown()).toBe('20 %');
+  });
+});
+
+describe('volumeRow: a slide belongs to the player it started on', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.advanceTimersByTime(PENDING_MS + DELAI_SECOURS_MS); vi.useRealTimers(); });
+
+  it('a repaint onto another player mid-slide neither sends to it nor strands the first level', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const act = vi.fn();
+    const row = (entite: string, niveau: number) => render(html`${volumeRow(
+      { entite, niveau, parPas: false }, act, () => {}, () => 0)}`, host);
+    const track = () => {
+      const el = host.querySelector<HTMLElement>('.media-vol-piste')!;
+      el.getBoundingClientRect = () => ({ width: W } as DOMRect);
+      return el;
+    };
+    row('media_player.first', 0.2);
+    track().dispatchEvent(pe('pointerdown', 100));
+    track().dispatchEvent(pe('pointermove', 100 + 2 * STEP));     // 0.3 to the first player
+    row('media_player.second', 0.6);                              // the same track, another player
+    track().dispatchEvent(pe('pointermove', 100 + 4 * STEP));
+    track().dispatchEvent(pe('pointerup', 100 + 4 * STEP));
+    expect(act.mock.calls.map((c) => [c[2], c[3].volume_level])).toEqual([
+      ['media_player.first', 0.3], ['media_player.first', 0.4]]);
+    vi.advanceTimersByTime(PENDING_MS);
+    row('media_player.first', 0.2);                               // HA refused: 0.2 shows again
+    expect(host.querySelector('.media-niveau-texte')!.textContent).toBe('20\u00a0%');
   });
 });
 

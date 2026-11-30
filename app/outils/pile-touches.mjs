@@ -125,6 +125,10 @@ export const SCENARIOS = [
   { what: `a tap on the pause button that slides ${TAP_SLIDE_PX} px fires it exactly once`,
     run: tapOn(PAUSE), contacts: 1,
     expected: (log) => acts(log).length === 1 && swipes(log).length === 0 },
+  { what: 'a phantom pointerdown on the pause button during a slide on the volume bar fires no pause',
+    run: swipeWithPhantom(VOLUME, PAUSE), contacts: 2,
+    expected: (log) => acts(log).length > 0 && acts(log).every((a) => a === 'media_player.volume_set')
+      && swipes(log).length === 0 },
   { what: `a tap on the volume bar that slides ${TAP_SLIDE_PX} px changes nothing`,
     run: tapOn(VOLUME), contacts: 1,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 0 },
