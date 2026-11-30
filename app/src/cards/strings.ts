@@ -2,11 +2,10 @@
  *  by assistive technology only — a card button shows an icon, never text), units. Text that
  *  comes from Home Assistant (titles, room names) never lives here. Each card adds its own. */
 export const S = {
-  /** Between a state label and the room it applies to: `EN COURS · Chambre`. */
+  /** Between two parts of a label or a line: `Chambre · YouTube`. */
   separator: ' · ',
   /** The button that hides a card on every tablet for two hours. */
   later: 'Plus tard',
-  mediaPlaying: 'EN COURS',
   previous: 'Piste précédente',
   pause: 'Pause',
   play: 'Lecture',

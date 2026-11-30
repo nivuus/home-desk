@@ -41,12 +41,23 @@ function rendre(s: SourceResolue, tones: ToneState = READY, remote = false, main
 }
 
 describe('media card — layout', () => {
-  it('label names the room of a remote source', () => {
-    expect(rendre(BASE).querySelector('.etiquette')!.textContent).toBe('EN COURS · Chambre');
+  const label = (s: SourceResolue) => rendre(s).querySelector('.etiquette')!.textContent;
+
+  it('label names the room and the app that plays', () => {
+    expect(label({ ...BASE, appli: 'YouTube' })).toBe('Chambre · YouTube');
   });
 
-  it('label is EN COURS alone without a room', () => {
-    expect(rendre({ ...BASE, piece: undefined }).querySelector('.etiquette')!.textContent).toBe('EN COURS');
+  it('label falls back on the source name without an app', () => {
+    expect(label(BASE)).toBe('Chambre · Télévision');
+  });
+
+  it('label is the app (or the source) alone without a room', () => {
+    expect(label({ ...BASE, piece: undefined, appli: 'YouTube' })).toBe('YouTube');
+    expect(label({ ...BASE, piece: undefined })).toBe('Télévision');
+  });
+
+  it('label text passes through untouched, whatever its script', () => {
+    expect(label({ ...BASE, piece: '夜のリビング', appli: 'YouTube' })).toBe('夜のリビング · YouTube');
   });
 
   it('keeps the two-line clamp on the title', () => {
@@ -99,6 +110,25 @@ describe('media card — layout', () => {
     expect(boutons.map((b) => b.classList.contains('primaire'))).toEqual([false, true, false]);
   });
 
+  it('play/pause is the only disc: previous and next are ghost icons on the poster', () => {
+    const c = rendre(BASE);
+    expect(Array.from(c.querySelectorAll('.disque')).map((d) => d.getAttribute('data-mvt')))
+      .toEqual(['detail:tr-middle']);
+    expect(c.querySelector('.disque')!.classList.contains('primaire')).toBe(true);
+    const ghosts = Array.from(c.querySelectorAll('.actions > .fantome'));
+    expect(ghosts.map((g) => g.getAttribute('data-mvt'))).toEqual(['detail:tr-precedent', 'detail:tr-suivant']);
+    // The icon sits on the poster: it is a tone box, so the tones are computed for it too.
+    for (const g of ghosts) expect(g.querySelector('[data-tone-box] svg')).not.toBeNull();
+  });
+
+  it('the stylesheet draws the ghost buttons without any background', () => {
+    const css = readFileSync(join(process.cwd(), 'src/styles/media.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    const regle = /\.carte\.media \.fantome\s*\{([^}]*)\}/.exec(css);
+    expect(regle).not.toBeNull();
+    expect(regle![1]).toMatch(/background:\s*none/);
+  });
+
   it('no dead button: no play when the player cannot play', () => {
     const c = rendre({ ...BASE, transport: { ...BASE.transport!, enLecture: false, peutLecture: false } });
     expect(transport(c).length).toBe(2);
@@ -132,7 +162,8 @@ describe('media card — layout', () => {
   it('every text carries a tone box', () => {
     const boites = Array.from(rendre(BASE).querySelectorAll('[data-tone-box]'))
       .map((e) => e.className.split(' ')[0]);
-    expect(boites).toEqual(['etiquette', 'titre', 'sous-titre', 'media-ecoule', 'media-reste', 'media-vol-icone', 'media-niveau-texte']);
+    expect(boites).toEqual(['etiquette', 'titre', 'sous-titre', 'media-ecoule', 'media-reste', 'media-vol-icone', 'media-niveau-texte',
+      'fantome-icone', 'fantome-icone']);
   });
 
   it('no text box has a plate any more (refused on 2026-10-28)', () => {

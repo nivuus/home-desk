@@ -268,6 +268,30 @@ describe('piece and active', () => {
   });
 });
 
+describe('resoudreSource — the app that plays', () => {
+  it('appli is the app_name of the first usable title entity that has one', () => {
+    const etat = etatAvec({
+      // Plex plays and names no app: the TV stick further down the title list does.
+      'media_player.plex_tv': { etat: 'playing', attributs: { media_title: 'Film' } },
+      'media_player.televiseur_salon_2': { etat: 'unavailable', attributs: { app_name: 'Cast' } },
+      'media_player.televiseur_salon_3': { etat: 'on', attributs: { app_name: 'YouTube', supported_features: 153529 } },
+    });
+    expect(resoudreSource(etat, TELE)!.appli).toBe('YouTube');
+  });
+
+  it('no appli when no title entity names one', () => {
+    const etat = etatAvec({ 'media_player.plex_tv': { etat: 'playing', attributs: { media_title: 'Film' } } });
+    expect(resoudreSource(etat, TELE)!.appli).toBeUndefined();
+  });
+
+  it('an app name in any script passes through untouched', () => {
+    const etat = etatAvec({
+      'media_player.plex_tv': { etat: 'playing', attributs: { app_name: '  ユーチューブ  ' } },
+    });
+    expect(resoudreSource(etat, TELE)!.appli).toBe('ユーチューブ');
+  });
+});
+
 describe('resoudreSource — seeking', () => {
   it('SEEK is bit 2 of MediaPlayerEntityFeature', () => {
     expect(CAP.SEEK).toBe(2);

@@ -32,7 +32,8 @@ const ORIGIN = 'http://carte-media.test';
 
 /** The real render functions and the real stylesheets (taken from `src/index.ts`, never
  *  re-listed). `__poser` renders the worst-case card (remote source, two-line title, subtitle,
- *  progress, three transport discs, a volume level), measures it, computes its tones with the
+ *  progress, the transport — previous and next as ghost icons, play/pause as the one disc —,
+ *  a volume level), measures it, computes its tones with the
  *  app's own sampler (`computeTones` + `browserSampler`, same origin as the page), and renders it
  *  again with them — the sequence `boot/card-tones.ts` runs on the tablet. `withoutDim` drops
  *  the dimming from the computed tones; `css` overrides the stylesheets before the card is drawn;
@@ -151,9 +152,19 @@ const CASES = [
   { poster: 'moyenne', options: { css: '.media .disque { opacity: .55 !important; }' },
     expected: (j) => !j.ok && /disc not solid/.test(j.reason),
     what: 'COUNTER-PROOF: a solid disc made see-through by opacity must be flagged' },
-  { poster: 'moyenne', options: { css: '.media .disque { color: var(--mc-secondary) !important; }' },
+  // Play/pause is the one disc left (2026-11-30): its icon takes the disc's own colour.
+  { poster: 'moyenne', options: { css: '.media .disque { color: var(--mc-primary) !important; }' },
     expected: (j) => !j.ok && /icon contrast under/.test(j.reason),
     what: 'COUNTER-PROOF: an icon the colour of its disc must be flagged' },
+  { poster: 'moyenne', options: {},
+    expected: (j, m) => j.ok && m.boxes.filter((b) => /fantome-icone/.test(b.cls) && b.pixels > 0).length === 2,
+    what: 'previous and next, drawn without a disc, are measured on the poster like a text' },
+  { poster: 'claire', options: { css: '.media .fantome { color: #fff !important; }' },
+    expected: (j, m) => !j.ok && m.boxes.some((b) => /fantome-icone/.test(b.cls) && b.ratio < 5),
+    what: 'COUNTER-PROOF: white previous and next icons on the light poster must be flagged' },
+  { poster: 'claire', options: { css: '.media .titre { opacity: .2 !important; }' },
+    expected: (j, m) => !j.ok && m.boxes.some((b) => /titre/.test(b.cls) && b.ratio < 5),
+    what: 'COUNTER-PROOF: a title faded by opacity must be flagged (the text is measured as painted)' },
 ];
 
 /** 0 when every case came out as expected, 1 otherwise. */
@@ -188,8 +199,8 @@ export async function autoTestCarteMedia(nav) {
   console.log('Media card auto-test passed: the five posters pass on their computed tones, the '
     + 'mid-tone one only through its dimming, a CJK card fits its budget, a stack keeps it with solid '
     + 'dots, and a row under the card, overlapping or low-contrast dots, the undimmed mid-tone poster, '
-    + 'the unblurred stripes, a plate behind a text, a white speaker on a light poster, the '
-    + 'line-height-normal card, the translucent '
+    + 'the unblurred stripes, a plate behind a text, a white speaker or white previous/next icons '
+    + 'on a light poster, a title faded by opacity, the line-height-normal card, the translucent '
     + 'disc, the see-through disc and the low-contrast icon are flagged.');
   return 0;
 }

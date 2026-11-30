@@ -37,8 +37,8 @@
 /* The seek track keeps the bare bar's 8 px in the flow, so the seekable card is no taller but
    for 2 px: its 44 px touch target spreads 11 px up and 25 px down (negative margins), its line
    drawn where the bare bar was (`--ligne`: 11 px + half the line). Up, 11 px stays inside the
-   middle zone, which centres its rows with 12 px to spare above them on the tallest card
-   (two-line title, subtitle, volume: 2026-11-30, `outils/verifier-carte-media.mjs` flags a row
+   middle zone, which puts all its free space above its rows (HIERARCHY, below): 11.7 px on the
+   tallest card (two-line title, subtitle, volume; `outils/verifier-carte-media.mjs` flags a row
    past the zone); down, 25 px covers the times and part of the gap, never the volume row. The
    times sit 6 px under the line, clear of the thumb (10 px radius over a 4 px half-line): a thumb
    inside their tone box is painted under the text, and at 0:00 or at the end it read 1.5:1. */
@@ -58,3 +58,37 @@
 /* `min-width` and `end`: the track keeps its width from 0 to 100 %. */
 .media .media-niveau-texte { flex: none; min-width: 3em; text-align: end; font-size: 16px;
   font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+/* HIERARCHY (owner's mockup of 2026-11-30): the title first, the source label quieter, play/pause
+   the one disc, previous and next as icons straight on the poster.
+
+   The 264 px frame (`blocCarte`) leaves the title what the rest does not take, and the middle
+   zone keeps 11 px above its rows for the seek track's touch target (`.media-seek-piste`):
+   - the middle zone puts all its free space ABOVE its rows (`flex-end`), so the 11 px come out
+     of the whole slack instead of half of it;
+   - the 76 px disc overhangs its 62 px row by 7 px each way, into the 8 px gap above and the
+     8 px padding below: the row, and the card, are no taller for it;
+   - the title takes the size left: 19 px over two lines at the frame's 1.26 (the mockup's 21 px
+     made the CJK worst case — remote source, two-line title, subtitle, seek and volume rows —
+     overrun the middle zone, `outils/verifier-carte-media.mjs`). The line height stays the
+     frame's: a tighter one clips the stacked marks of some scripts under the two-line clamp.
+   The label is NOT faded (the mockup's .8 opacity): the tones dim the poster just enough for
+   `--mc-text` to reach 5:1, so any text painted fainter falls under it (4.37:1 on the mid-tone
+   test poster, measured as painted by `outils/card-check.mjs`). */
+.carte.media .titre { font-size: 19px; font-weight: 700; }
+.carte.media .sous-titre { font-size: 14px; }
+.carte.media .milieu { justify-content: flex-end; }
+.carte.media .actions { grid-template-columns: 62px 76px 62px; }
+.carte.media .disque.primaire { width: 76px; height: 76px; margin-block: -7px; }
+/* Previous and next: no disc, the icon in the text colour on a 62 px hit area. The button stays
+   unpositioned: its icon is a tone box, measured through the offset chain up to `.carte`
+   (`cards.css`). The press feedback is the discs' 10 % of `currentColor`, as a background. */
+.carte.media .fantome { width: 62px; height: 62px; box-sizing: border-box; display: flex;
+  align-items: center; justify-content: center; border-radius: var(--sh-full); background: none;
+  color: var(--mc-text, var(--md-on-primary-container));
+  transition: background-color .2s var(--ressort); }
+.carte.media .fantome.appuye:not(.inerte) {
+  background-color: color-mix(in srgb, currentColor 10%, transparent); transition: none; }
+/* `.carte.media` outranks the tone box's `display: block` (`cards.css`): no line box around the svg. */
+.carte.media .fantome-icone { display: flex; }
+.carte.media .fantome svg { width: 34px; height: 34px; }

@@ -39,6 +39,11 @@ export type CardButton = {
   state?: string;
   /** What holding the button does (`cardPress`): repeat, or its own `fire`. */
   hold?: HoldPress;
+  /** No disc: the icon alone, drawn on the card's background (`.fantome`, styled by the card
+   *  that uses it — the media card's previous and next). The icon is a tone box, so an image
+   *  card computes its tones for it like for a text, and the render check measures it on the
+   *  painted pixels instead of against a disc. */
+  ghost?: true;
 };
 
 export type CardFrame = {
@@ -97,11 +102,14 @@ function slot(b: CardButton | undefined): TemplateResult {
   // An inert button keeps its place and its icon but binds nothing; `inert` also keeps it out of
   // focus and hit-testing, and `.inerte` drops the press feedback (same rule as `.absent`).
   const p = b.inert ? NO_PRESS : cardPress(b.act, b.hold);
-  return html`<div class="bouton disque ${b.primary ? 'primaire' : ''} ${b.inert ? 'inerte' : ''}"
+  // A ghost button's icon sits on the background: a tone box of its own, icon-sized (a box as wide
+  // as the 62 px hit area would bill the dimming for pixels no stroke covers).
+  const icon = b.ghost ? html`<span class="fantome-icone" data-tone-box>${icone(b.icon)}</span>` : icone(b.icon);
+  return html`<div class="bouton ${b.ghost ? 'fantome' : 'disque'} ${b.primary ? 'primaire' : ''} ${b.inert ? 'inerte' : ''}"
     role="button" aria-label=${b.label} ?inert=${b.inert === true} data-mvt=${ifDefined(b.mvt)}
     data-mvt-etat=${ifDefined(b.state)} ?data-mvt-swap=${b.state !== undefined}
     @pointerdown=${p.onpointerdown} @pointermove=${p.onpointermove}
-    @pointerup=${p.onpointerup} @pointercancel=${p.onpointercancel}>${icone(b.icon)}</div>`;
+    @pointerup=${p.onpointerup} @pointercancel=${p.onpointercancel}>${icon}</div>`;
 }
 
 /** Collects the visible values of a template: its static strings and the values it renders,

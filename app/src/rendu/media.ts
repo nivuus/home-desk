@@ -1,10 +1,10 @@
 /** The media card: the only photographic element of the whole application (rule 2 of the
  *  coherence spec — one image on screen, never two, which is what makes it a focal point).
  *
- *  It renders in the shared card frame (`card-frame.ts`): header `EN COURS · <room>`, title (two
+ *  It renders in the shared card frame (`card-frame.ts`): header `<room> · <app>`, title (two
  *  lines at most), subtitle; in the middle zone an 8 px progress bar with elapsed and remaining
  *  times (slid to seek when the player can: `rendu/media-progress.ts`), then the volume row (speaker, a bar the finger slides, level); the transport
- *  (previous, play/pause as the primary disc, next) in the frame's three button slots. A row without data is not rendered and
+ *  (previous and next as ghost icons, play/pause as the one disc) in the frame's three button slots. A row without data is not rendered and
  *  a transport button the player cannot honour leaves its slot empty: the card keeps its size,
  *  it never shows an empty box or a dead button.
  *
@@ -51,7 +51,8 @@ function transportButton(
     icon: name, label: TRANSPORT_LABEL[name],
     ...(middle ? { mvt: 'detail:tr-middle', state: name } : { mvt: `detail:tr-${name}` }),
     act: () => { before?.(); agir('media_player', service, entity); },
-    ...(primary ? { primary: true as const } : {}),
+    // Play/pause is the one disc; previous and next are ghost icons on the poster.
+    ...(primary ? { primary: true as const } : { ghost: true as const }),
   };
 }
 
@@ -98,7 +99,9 @@ export function mediaFrame(
   return {
     key: `media:${sourceKey(s)}`,
     className: 'media',
-    label: s.piece ? `${S.mediaPlaying}${S.separator}${s.piece}` : S.mediaPlaying,
+    // The room, then what plays there: the app, or the source's own name. Text from Home
+    // Assistant, never translated nor transformed (`dir="auto"` on the label).
+    label: s.piece ? `${s.piece}${S.separator}${s.appli ?? s.nom}` : s.appli ?? s.nom,
     title: s.titre,
     ...(s.sousTitre ? { subtitle: s.sousTitre } : {}),
     middle: html`${progressRow(s.progression, maintenantMs, agir, () => repeindre())}${volumeRow(s.volume, agir, () => repeindre())}`,

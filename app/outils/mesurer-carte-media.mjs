@@ -9,8 +9,8 @@
  *  `data-zone` costs with the same rule as `mesurer-hauteurs.mjs`: box height plus margins.
  *
  *  WHAT IT POSES. The worst media card the redesign can draw (spec 2026-10-23): a remote source
- *  (label `EN COURS · <room>`), a title clamped on two lines, a subtitle, progress, the three
- *  transport discs, and the volume row — measured with a level gauge AND with step buttons, the
+ *  (label `<room> · <app>`), a title clamped on two lines, a subtitle, progress, the transport
+ *  (previous, the play/pause disc, next), and the volume row — measured with a level gauge AND with step buttons, the
  *  taller one wins. Each card is posed in three scripts (`TEXTES`): Latin, CJK and Arabic, the
  *  last two with a room name far too long for the label. A text in another script falls back on
  *  another font, whose metrics must not grow the card (final review, 2026-10-24: `line-height:

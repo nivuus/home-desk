@@ -64,6 +64,9 @@ export type SourceResolue = {
   nom: string;
   /** Copied from the declaration. */
   piece?: string;
+  /** The app that plays (`app_name` of the first usable `titre` entity that names one): what the
+   *  card's label names after the room. Passed through untouched, in whatever script. */
+  appli?: string;
   /** True when an entity of `titre`/`progression`/`transport` is in `ACTIVE_STATES`
    *  (`paused` excluded, unlike `joue`). */
   active: boolean;
@@ -175,9 +178,8 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
 
   // Repli du titre sur `app_name` (« Disney+ ») : mieux qu'un bloc muet quand une application ne
   // publie aucune métadonnée — cas explicitement prévu par le spec, pas un accident.
-  const titre = premier(etat, decl.titre, (e) => texte(e.attributs['media_title']))
-    ?? premier(etat, decl.titre, (e) => texte(e.attributs['app_name']))
-    ?? '';
+  const appli = premier(etat, decl.titre, (e) => texte(e.attributs['app_name']));
+  const titre = premier(etat, decl.titre, (e) => texte(e.attributs['media_title'])) ?? appli ?? '';
   const sousTitre = premier(etat, decl.sousTitre, (e) =>
     texte(e.attributs['media_series_title']) ?? texte(e.attributs['media_artist'])) ?? '';
   const affiche = vignetter(premier(etat, decl.affiche, (e) => texte(e.attributs['entity_picture'])));
@@ -241,5 +243,5 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
     return { entite: id, niveau: undefined, parPas: true };
   });
 
-  return { nom: decl.nom, piece: decl.piece, joue, active, allumee, titre, sousTitre, affiche, progression, transport, volume };
+  return { nom: decl.nom, piece: decl.piece, ...(appli !== undefined ? { appli } : {}), joue, active, allumee, titre, sousTitre, affiche, progression, transport, volume };
 }
