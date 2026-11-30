@@ -116,4 +116,30 @@ describe('miniatureFor — answers', () => {
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();
   });
+
+  it.each([
+    'https://evil/x',
+    '//host/api/youtube_miniature/3_M9rrb_Cl4',
+    'javascript:alert(1)',
+    'data:image/png;base64,AA',
+    '/api/other/x',
+    '/api/youtube_miniature/../x',
+    '/api/youtube_miniature/3_M9rrb_Cl4?x',
+    '/api/youtube_miniature/3_M9rrb_Cl',
+    '/api/youtube_miniature/3_M9rrb_Cl4\n',
+  ])('an answer outside the thumbnail view (%j) is no picture, never asked again', async (url) => {
+    miniatureFor('YouTube', 'Song', 'Channel');
+    c.answers[0].resolve({ url });
+    await flush();
+    expect(repaint).not.toHaveBeenCalled();
+    expect(miniatureFor('YouTube', 'Song', 'Channel')).toBeUndefined();
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(1);
+  });
+  it('the thumbnail view path itself is a picture', async () => {
+    miniatureFor('YouTube', 'Song', 'Channel');
+    c.answers[0].resolve({ url: '/api/youtube_miniature/3_M9rrb_Cl4' });
+    await flush();
+    expect(repaint).toHaveBeenCalledTimes(1);
+    expect(miniatureFor('YouTube', 'Song', 'Channel')).toBe('/api/youtube_miniature/3_M9rrb_Cl4');
+  });
 });

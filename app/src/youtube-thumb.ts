@@ -8,8 +8,8 @@
  *  At most one request in flight per (title, subtitle) pair. The texts are sent as Home
  *  Assistant published them, whatever their script: the integration folds them (NFC, casefold,
  *  whitespace) for its match. Only a DEFINITIVE answer is remembered for the lifetime of the
- *  page: a URL, no picture (`{url: null}`, or a malformed answer), or `unknown_command` (the
- *  integration is not loaded). A transient failure — no socket, no answer in time, any other
+ *  page: a URL, no picture (`{url: null}`, or an answer that is not the thumbnail path), or
+ *  `unknown_command` (the integration is not loaded). A transient failure — no socket, no answer in time, any other
  *  refusal — forgets the pair, so the next render of the card asks again; there is no timer of
  *  its own, so a failing server is asked at most once per render. A card without a picture stays
  *  on its app tint, the designed look of a pictureless YouTube card, not a fault to report. */
@@ -38,10 +38,16 @@ export function brancherMiniature(cx: Pick<ConnexionLike, 'envoyerCommande'>, re
   wiring = { cx, repaint, pairs: new Map() };
 }
 
-/** The answer's URL, when it carries one. */
+/** The one URL shape the integration's view serves (`/api/youtube_miniature/<id>`, the id rule
+ *  of the server view): a same-origin path and nothing else. Anchored and without a scheme, so
+ *  neither another host (`https://…`, `//host/…`) nor a `data:`/`javascript:` URL, a query or a
+ *  `..` segment ever reaches the card or the tone sampler. */
+const THUMBNAIL_PATH = /^\/api\/youtube_miniature\/[A-Za-z0-9_-]{11}$/;
+
+/** The answer's URL when it is the integration's thumbnail path; anything else is no picture. */
 function urlOf(answer: unknown): string | null {
   const url = (answer as { url?: unknown } | null)?.url;
-  return typeof url === 'string' && url !== '' ? url : null;
+  return typeof url === 'string' && THUMBNAIL_PATH.test(url) ? url : null;
 }
 
 /** The thumbnail of the YouTube video `titre` on the channel `sousTitre`, when already known.
