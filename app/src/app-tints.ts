@@ -28,10 +28,16 @@ export const APP_TINTS: ReadonlyMap<string, string> = new Map([
   ['music assistant', '#00293f'],  // #03a9f4
 ]);
 
+/** The key an app name is known by: NFC, then `toLowerCase()`, whatever its script. Shared by
+ *  every rule that recognises an app (`tintFor`, `youtube-thumb.ts`). */
+export function appKey(appli: string): string {
+  return appli.normalize('NFC').toLowerCase();
+}
+
 /** The seed of the app named `appli`, or undefined when the app is unknown or unnamed. */
 export function tintFor(appli: string | undefined): string | undefined {
   if (appli === undefined) return undefined;
-  return APP_TINTS.get(appli.normalize('NFC').toLowerCase());
+  return APP_TINTS.get(appKey(appli));
 }
 
 /** Seeds are few and fixed: their tones are computed once each. */

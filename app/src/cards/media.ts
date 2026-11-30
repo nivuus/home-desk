@@ -7,7 +7,7 @@ import type { ScreenState } from '../boot/state';
 import type { SourceResolue } from '../media';
 import { sourceKey } from '../media-choice';
 import type { CardFrame } from '../rendu/card-frame';
-import { mediaFrame } from '../rendu/media';
+import { mediaFrame, posterOf } from '../rendu/media';
 import type { Card } from '../stack/types';
 
 export function detect(f: Frame, _s: ScreenState): Card[] {
@@ -36,7 +36,9 @@ export function frame(card: Card, f: Frame, s: ScreenState): CardFrame {
   // Pausing a source of another room pins it; only the followed card can be that source.
   const remote = card.type !== 'cinema' && f.media.remote;
   // A poster goes through the shared image path: a new track keeps the old poster until its own
-  // is read. No poster: the theme card `mediaFrame` draws.
-  const image = src.affiche === undefined ? undefined : imageToPaint(card.key, src.affiche, s.measuredCard);
+  // is read; the YouTube thumbnail is a poster like any other (`posterOf`). No poster: the tint
+  // or theme card `mediaFrame` draws.
+  const poster = posterOf(src);
+  const image = poster === undefined ? undefined : imageToPaint(card.key, poster, s.measuredCard);
   return { ...mediaFrame(src, f.maintenantMs, image?.tones ?? { status: 'pending' }, remote), ...image, key: card.key };
 }

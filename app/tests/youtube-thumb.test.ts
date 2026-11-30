@@ -1,0 +1,97 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { brancherMiniature, miniatureFor } from '../src/youtube-thumb';
+import { RefusHA } from '../src/connexion';
+
+type Answer = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
+
+/** A connection whose answers the test settles by hand, in order. */
+function connection() {
+  const answers: Answer[] = [];
+  const envoyerCommande = vi.fn((_payload: Record<string, unknown>) =>
+    new Promise<unknown>((resolve, reject) => { answers.push({ resolve, reject }); }));
+  return { cx: { envoyerCommande }, envoyerCommande, answers };
+}
+
+const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+let c: ReturnType<typeof connection>;
+let repaint: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  c = connection();
+  repaint = vi.fn();
+  brancherMiniature(c.cx, repaint);
+});
+
+describe('miniatureFor — when to ask', () => {
+  it('asks once for a YouTube pair, with the title and the channel', () => {
+    expect(miniatureFor('YouTube', 'Song', 'Channel')).toBeUndefined();
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(1);
+    expect(c.envoyerCommande).toHaveBeenCalledWith(
+      { type: 'youtube_miniature/rechercher', titre: 'Song', chaine: 'Channel' });
+  });
+  it('recognises the app by its folded name, whatever its case', () => {
+    miniatureFor('YOUTUBE', 'Song', 'Channel');
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(1);
+  });
+  it('never asks for another app, an unnamed app, or YouTube Music', () => {
+    miniatureFor('Netflix', 'Song', 'Channel');
+    miniatureFor(undefined, 'Song', 'Channel');
+    miniatureFor('YouTube Music', 'Song', 'Channel');
+    expect(c.envoyerCommande).not.toHaveBeenCalled();
+  });
+  it('never asks without a title or without a subtitle', () => {
+    miniatureFor('YouTube', '', 'Channel');
+    miniatureFor('YouTube', 'Song', '');
+    expect(c.envoyerCommande).not.toHaveBeenCalled();
+  });
+  it('one request per pair across renders, even while it is in flight', () => {
+    for (let i = 0; i < 5; i++) miniatureFor('YouTube', 'Song', 'Channel');
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(1);
+    miniatureFor('YouTube', 'Song', 'Other channel');
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(2);
+  });
+  it('pairs never collide through a separator in the text', () => {
+    miniatureFor('YouTube', 'a|b', 'c');
+    miniatureFor('YouTube', 'a', 'b|c');
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(2);
+  });
+  it('a CJK, RTL or emoji title passes through untouched', () => {
+    const titre = 'ＭＶ 夜に駆ける 🎵';
+    const chaine = 'قناة YOASOBI';
+    miniatureFor('YouTube', titre, chaine);
+    expect(c.envoyerCommande).toHaveBeenCalledWith(
+      { type: 'youtube_miniature/rechercher', titre, chaine });
+  });
+});
+
+describe('miniatureFor — answers', () => {
+  it('a found picture is served from the cache and repaints once', async () => {
+    miniatureFor('YouTube', 'Song', 'Channel');
+    c.answers[0].resolve({ url: '/api/youtube_miniature/dQw4w9WgXcQ' });
+    await flush();
+    expect(repaint).toHaveBeenCalledTimes(1);
+    expect(miniatureFor('YouTube', 'Song', 'Channel')).toBe('/api/youtube_miniature/dQw4w9WgXcQ');
+    expect(miniatureFor('YouTube', 'Song', 'Channel')).toBe('/api/youtube_miniature/dQw4w9WgXcQ');
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(1);
+    expect(repaint).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ['no picture', (a: Answer) => a.resolve({ url: null })],
+    ['a malformed answer', (a: Answer) => a.resolve({ url: 42 })],
+    ['a rejection', (a: Answer) => a.reject(new Error('websocket indisponible'))],
+    ['the component not loaded', (a: Answer) => a.reject(new RefusHA('unknown_command', 'Unknown command.'))],
+  ])('%s: no picture, no repaint, never retried, silently', async (_name, settle) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    miniatureFor('YouTube', 'Song', 'Channel');
+    settle(c.answers[0]);
+    await flush();
+    expect(miniatureFor('YouTube', 'Song', 'Channel')).toBeUndefined();
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(1);
+    expect(repaint).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    error.mockRestore();
+    warn.mockRestore();
+  });
+});

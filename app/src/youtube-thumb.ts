@@ -1,0 +1,68 @@
+/** The YouTube thumbnail of a media card whose player gives no picture.
+ *
+ *  The Cast YouTube app publishes a title and a channel but no `entity_picture`. The integration
+ *  `custom_components/youtube_miniature` finds the video from those two texts and serves its
+ *  thumbnail same-origin (`/api/youtube_miniature/<id>`), so the card reads it like any poster
+ *  (`boot/card-tones.ts`).
+ *
+ *  One request per (title, subtitle) pair for the lifetime of the page. The texts are sent as
+ *  Home Assistant published them, whatever their script: the integration folds them (NFC,
+ *  casefold, whitespace) for its match. A pair with no picture — none found, a malformed answer,
+ *  a refused command (`unknown_command` when the integration is not loaded) or a failed one — is
+ *  remembered as such and never asked again: the card stays on its app tint, which is the
+ *  designed look of a pictureless YouTube card, not a fault to report. */
+import type { ConnexionLike } from './boot/types';
+import { appKey } from './app-tints';
+
+const COMMAND = 'youtube_miniature/rechercher';
+const YOUTUBE = 'youtube';
+
+/** A pair's outcome: its URL, `null` for no picture, or `pending` while the request is out. */
+type Entry = string | null | 'pending';
+
+type Wiring = {
+  cx: Pick<ConnexionLike, 'envoyerCommande'>;
+  repaint: () => void;
+  pairs: Map<string, Entry>;
+};
+
+/** Set once by `wireScreen` (`boot/wiring.ts`). Unwired (tests, render tools), nothing is asked. */
+let wiring: Wiring | undefined;
+
+/** Wires the connection the requests go through and the repaint a found thumbnail asks for.
+ *  Starts a fresh cache: called once per page, and per test. */
+export function brancherMiniature(cx: Pick<ConnexionLike, 'envoyerCommande'>, repaint: () => void): void {
+  wiring = { cx, repaint, pairs: new Map() };
+}
+
+/** The answer's URL, when it carries one. */
+function urlOf(answer: unknown): string | null {
+  const url = (answer as { url?: unknown } | null)?.url;
+  return typeof url === 'string' && url !== '' ? url : null;
+}
+
+/** The thumbnail of the YouTube video `titre` on the channel `sousTitre`, when already known.
+ *  Synchronous: an unknown pair starts its one request and gives `undefined`; the answer
+ *  repaints the screen when it brings a picture. */
+export function miniatureFor(
+  appli: string | undefined, titre: string, sousTitre: string,
+): string | undefined {
+  if (wiring === undefined || appli === undefined || appKey(appli) !== YOUTUBE) return undefined;
+  if (titre === '' || sousTitre === '') return undefined;
+  // JSON keeps the pair apart whatever characters either text holds.
+  const key = JSON.stringify([titre, sousTitre]);
+  const known = wiring.pairs.get(key);
+  if (known !== undefined) return known === 'pending' || known === null ? undefined : known;
+  const w = wiring;
+  w.pairs.set(key, 'pending');
+  w.cx.envoyerCommande({ type: COMMAND, titre, chaine: sousTitre }).then(
+    (answer) => {
+      const url = urlOf(answer);
+      w.pairs.set(key, url);
+      if (url !== null) w.repaint();
+    },
+    // Every failure is "no picture" for this pair (see the module comment).
+    () => { w.pairs.set(key, null); },
+  );
+  return undefined;
+}
