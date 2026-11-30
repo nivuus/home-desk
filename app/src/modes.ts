@@ -218,7 +218,11 @@ function epingler(ordre: Bouton[], n: number): Bouton[] {
   // Plus d'une épingle depuis le 2026-08-29 (le salon en porte deux : Porte et Rideau). Bornées à
   // `n` : deux épingles pour deux places les prennent toutes les deux, mais trois n'en inventent
   // pas une troisième.
-  const manquantes = ordre.filter((b) => b.epingle && !coupe.includes(b)).slice(0, n);
+  // Bounded by the places the pins already inside the cut leave: two pins entering a cut of one
+  // place that already holds a third would otherwise draw more tiles than there are places
+  // (2026-11-30: kitchen, Hotte and Rideau pinned, one place left beside the timer tile).
+  const dedans = coupe.filter((b) => b.epingle).length;
+  const manquantes = ordre.filter((b) => b.epingle && !coupe.includes(b)).slice(0, Math.max(0, n - dedans));
   if (n === 0 || manquantes.length === 0) return coupe;
   // Ce sont les DERNIÈRES commandes NON épinglées de la coupe qui cèdent, jamais une épinglée déjà
   // dedans : une première version retirait la fin de la coupe sans regarder, et éjectait la Porte
@@ -290,5 +294,27 @@ export function ordreCommandes(
   else if (c.serrureDeverrouillee) ordre = remonter(commandes, ['Porte']);
   // `Ambilight` n'a rien à faire sur l'accueil courant : déclaré au salon pour le mode cinéma
   // seulement, il ne remonte dans aucun autre ordre et se fait donc écarter par la coupe.
-  return couper(ordre, Math.max(0, arrangementEcran(c, stackHead).commandes - reservees));
+  return couper(ordre, placesCommandes(ordre, arrangementEcran(c, stackHead).commandes, reservees));
+}
+
+/** Tiles of a compact row: the width the Ambiance row already splits in three or four, the label
+ *  under the icon (`.commandes.compacte`, `styles/base.css`). */
+export const TUILES_RANGEE_COMPACTE = 3;
+
+/** The places left to controls. A single row whose pinned controls and reserved tiles do not fit
+ *  in it becomes a compact row of `TUILES_RANGEE_COMPACTE` tiles, same height, so the pins keep
+ *  their guarantee without a row of more (2026-11-30, the owner: in the kitchen under a card, the
+ *  timer tile, Hotte and Rideau side by side). Two rows or more never compact: they already hold
+ *  four places. */
+function placesCommandes(ordre: Bouton[], places: number, reservees: number): number {
+  const libres = Math.max(0, places - reservees);
+  const epingles = ordre.filter((b) => b.epingle).length;
+  const compacte = places === BUDGET.tuilesParRangee && epingles > libres;
+  return compacte ? Math.max(0, TUILES_RANGEE_COMPACTE - reservees) : libres;
+}
+
+/** Whether the grid renders as a compact row: more tiles than its arrangement's places, which only
+ *  `placesCommandes` can give. */
+export function rangeeCompacte(tuiles: number, places: number): boolean {
+  return places === BUDGET.tuilesParRangee && tuiles > places;
 }

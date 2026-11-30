@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { modePrincipal, modulateursActifs, ordreCommandes, CONDITIONS,
+import { modePrincipal, modulateursActifs, ordreCommandes, rangeeCompacte, CONDITIONS,
   type ContexteModes, type ModePrincipal } from '../src/modes';
 import { ECRANS } from '../src/ecran';
 import type { Bouton } from '../src/screen-types';
@@ -477,5 +477,36 @@ describe('modePrincipal — la hierarchie devient une liste', () => {
 
   it('CONDITIONS covers every mode but menage, which only orders the vacuum card', () => {
     expect(Object.keys(CONDITIONS).sort()).toEqual(AGENCEMENT_DEFAUT.modes.filter((m) => m !== 'menage').sort());
+  });
+});
+
+/** 2026-11-30, the owner: in the kitchen, under a card, the timer tile, Hotte and Rideau must all
+ *  stay. One row of two places cannot hold them: it becomes a compact row of three. */
+describe('rangée compacte', () => {
+  const t = (libelle: string, epingle = false): Bouton =>
+    ({ libelle, icone: 'lampe', entite: `light.${libelle}`, service: ['light', 'toggle'], ...(epingle ? { epingle } : {}) } as Bouton);
+  const noms = (b: Bouton[]) => b.map((x) => x.libelle);
+  const CUISINE = [t('Hotte', true), t('Rideau', true), t('Garde-manger'), t('Recette')];
+
+  it('sous une carte, le minuteur, la Hotte et le Rideau tiennent ensemble', () => {
+    expect(noms(ordreCommandes(CUISINE, CALME, 'garde-manger', 1))).toEqual(['Hotte', 'Rideau']);
+    expect(rangeeCompacte(3, 2)).toBe(true);
+  });
+
+  it('sans épingle qui déborde, la rangée reste à deux places', () => {
+    const libres = [t('Hotte'), t('Rideau'), t('Garde-manger')];
+    expect(noms(ordreCommandes(libres, CALME, 'garde-manger', 1))).toEqual(['Hotte']);
+    expect(rangeeCompacte(2, 2)).toBe(false);
+  });
+
+  it('deux rangées ne se compactent jamais', () => {
+    expect(ordreCommandes(CUISINE, CALME, null)).toHaveLength(4);
+    expect(rangeeCompacte(4, 4)).toBe(false);
+  });
+
+  it('jamais plus de tuiles que de places, même avec trop d\'épingles', () => {
+    const trois = [t('A', true), t('B', true), t('C', true), t('D', true)];
+    expect(ordreCommandes(trois, CALME, 'garde-manger', 1)).toHaveLength(2);
+    expect(ordreCommandes(trois, CALME, 'garde-manger')).toHaveLength(3);
   });
 });

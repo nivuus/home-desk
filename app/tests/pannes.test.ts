@@ -147,10 +147,10 @@ describe('grisage apres silence (brief tache 9, etape 3)', () => {
         maintenant: () => new Date(),
       });
 
-      emettre({ entity_id: 'lock.aqara_smart_lock_u200_lite', state: 'unlocked', attributes: {} });
+      emettre({ entity_id: 'binary_sensor.eversweet_3_pro_uvc_niveau_d_eau', state: 'on', attributes: {} });
       emettre({ entity_id: 'binary_sensor.capteur_humain', state: 'on', attributes: {} });
       await vider();
-      expect(racine.querySelector('.alerte')?.textContent).toContain('Porte déverrouillée');
+      expect(racine.querySelector('.alerte')?.textContent).toContain('Fontaine de Soraya à remplir');
 
       declencherSilence(30_001);
       // Cf. commentaire du test au-dessus : le clone de sortie de `.alerte` (moteur de mouvement)

@@ -6,7 +6,7 @@ import type { Alerte } from '../contexte';
 import { icone } from './icones';
 import { ENTITE_ENTRETIEN } from './defaut';
 import { bouton, commandeActive, pressTile } from './tile';
-import { arrangementEcran, ordreCommandes, type ContexteModes } from '../modes';
+import { arrangementEcran, ordreCommandes, rangeeCompacte, type ContexteModes } from '../modes';
 import { AGENCEMENT_DEFAUT, type Agencement, type Zone } from '../agencement';
 import type { CardType } from '../stack/types';
 import { listFormat, t } from '../i18n';
@@ -325,7 +325,7 @@ export function rendreCorps(
              (Note tâche 3 du plan 2 : cette mesure suppose l'agencement PAR DÉFAUT, où commandes
              précède effectivement blocCentral. Un agencement personnalisé qui inverserait les deux
              n'est pas revisité ici — hors périmètre de cette tâche.) -->
-        <div class="commandes" data-zone="commandes" data-mvt="ligne:commandes">
+        <div class="commandes ${rangeeCompacte(commandes.length + (tuileDansGrille ? 1 : 0), arrangement?.commandes ?? 0) ? 'compacte' : ''}" data-zone="commandes" data-mvt="ligne:commandes">
           ${tuileDansGrille ? tuileMinuteur!(true) : ''}
           ${repeat(commandes, (c) => c.entite,
                    (c) => bouton(etat, c, etat.estUtilisable(c.entite)

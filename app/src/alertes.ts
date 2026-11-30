@@ -73,17 +73,39 @@ export function lastMotion(etat: Etat): number {
 const ANIMAL = 'Soraya';
 
 type Mots = { sujet: string; texte: string };
-const REGLES: { cle: string; entite: string; declenche: (e: string) => boolean; mots: (m: Messages) => Mots }[] = [
+type Regle = {
+  cle: string; entite: string; declenche: (e: string) => boolean; mots: (m: Messages) => Mots;
+  /** How long the triggering state must have lasted before the rule speaks. Absent: at once.
+   *  The age is read from `Etat.changeLe`, which a reload or a reconnection resets to the moment
+   *  the state is first seen again: a reload can only postpone such an alert, never bring it
+   *  forward. */
+  delaiMs?: number;
+};
+
+/** The lock relocks itself two minutes after an unlock (14 days of history, 2026-11-30: seven of
+ *  eight unlocks lasted 2.0 min, the longest 4.3 min). An unlocked door is the normal state of a
+ *  departure, not an anomaly: shown at once, the alert took the living room's central block — and
+ *  with it the car's climate button — exactly when the owner was leaving for the car. Five
+ *  minutes is past the automatic relock: the alert now says what it was meant to say, that the
+ *  relock did not happen. */
+const DELAI_SERRURE_MS = 5 * 60_000;
+
+const REGLES: Regle[] = [
   { cle: 'croquettes', entite: 'binary_sensor.distributeur_de_croquettes_probleme',
     declenche: (e) => e === 'on', mots: (m) => ({ sujet: m.alerts.feeder.subject, texte: m.alerts.feeder.text }) },
   { cle: 'eau', entite: 'binary_sensor.eversweet_3_pro_uvc_niveau_d_eau',
     declenche: (e) => e === 'on', mots: (m) => ({ sujet: m.alerts.fountain.subject, texte: m.alerts.fountain.text(ANIMAL) }) },
   { cle: 'serrure', entite: 'lock.aqara_smart_lock_u200_lite',
-    declenche: (e) => e === 'unlocked', mots: (m) => ({ sujet: m.alerts.door.subject, texte: m.alerts.door.text }) },
+    declenche: (e) => e === 'unlocked', mots: (m) => ({ sujet: m.alerts.door.subject, texte: m.alerts.door.text }),
+    delaiMs: DELAI_SERRURE_MS },
 ];
 
 export function collecterAlertes(etat: Etat, maintenant: number): Alerte[] {
   return REGLES
-    .filter((r) => etat.estUtilisable(r.entite) && r.declenche(etat.lire(r.entite)!.etat))
+    .filter((r) => {
+      if (!etat.estUtilisable(r.entite)) return false;
+      const e = etat.lire(r.entite)!;
+      return r.declenche(e.etat) && (r.delaiMs === undefined || maintenant - e.changeLe >= r.delaiMs);
+    })
     .map((r) => ({ cle: r.cle, ...r.mots(t()), depuis: maintenant }));
 }

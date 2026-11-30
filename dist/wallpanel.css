@@ -271,7 +271,7 @@ body {
    grandit avec son contenu (mesuré : 665 px sur 585 px de cadre), entraînant tout `#app` dans son
    débordement — et surtout, empêchant `.recette-page` (flex:1 lui aussi) de jamais recevoir une
    place plus petite que son contenu, donc `zone.scrollHeight` d'être jamais mesuré SUPÉRIEUR à
-   `zone.clientHeight` : `reScinder` (`rendu/recette.ts`) ne peut détecter un débordement à couper
+   `zone.clientHeight` : `reScinder` (`rendu/recette-scinder.ts`) ne peut détecter un débordement à couper
    que si le CADRE, pas seulement le contenu, refuse de grandir. */
 /* `.ecran` (2026-08-28) — la racine de vue de l'ACCUEIL : bandeau + corps sous une seule marque
    `data-mvt="vue:accueil"` (cf. `demarrage.ts`), pour que la traversée emporte l'écran ENTIER
@@ -318,6 +318,16 @@ body {
 .ambiance:first-child { border-radius: var(--sh-xl) var(--sh-s) var(--sh-s) var(--sh-xl); }
 .ambiance:last-child { border-radius: var(--sh-s) var(--sh-xl) var(--sh-xl) var(--sh-s); }
 .commandes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* A single row whose pins do not fit in two places (`placesCommandes`, `modes.ts`): three tiles,
+   same 64 px height, the label UNDER the icon like the Ambiance row, the state line dropped —
+   the tile's colour carries it (`commandeActive`). ~97 px a tile at 343 px: beside the icon the
+   label had ~30 px left. */
+.commandes.compacte { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.commandes.compacte > .commande { flex-direction: column; justify-content: center; gap: 4px;
+  padding: 0 6px; }
+.commandes.compacte > .commande > div { width: 100%; text-align: center; }
+.commandes.compacte .t { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.commandes.compacte .s { display: none; }
 /* `--mvt-fond-*` : les deux fonds d'état de la tuile, nommés une seule fois pour que le fond réel
    ci-dessous et `.commande.actif` restent forcément d'accord — deux déclarations séparées
    auraient pu dériver en silence sans qu'aucun test ne le voie. */
