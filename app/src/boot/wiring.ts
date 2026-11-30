@@ -8,7 +8,8 @@ import { brancherAppui, brancherGeste } from '../rendu/tile';
 import { brancherAppuiMaison, brancherGesteMaison } from '../rendu/maison';
 import { brancherCochageTaches } from '../rendu/taches';
 import { brancherMedia } from '../rendu/media';
-import { brancherModes } from '../rendu/modes';
+import { onTonesReady } from '../rendu/poster-sampler';
+import { wireCardActions } from '../cards/actions';
 import { ENTITE_ENTRETIEN } from '../rendu/defaut';
 import { createPress } from '../interaction';
 import { createGesture } from '../geste';
@@ -23,6 +24,7 @@ import { brancherMinuteurs, brancherClim, brancherVueRecette, wirePantryView, ty
 import { enterPantry } from './pantry';
 import { offersVacuumChoice, openVacuumChoice, wireVacuumView } from './vacuum';
 import { poserPointsInjection } from './test-hooks';
+import { subscribeSnoozes } from '../stack/snooze';
 import type { Jetons } from '../connexion';
 import type { ScreenState } from './state';
 
@@ -74,6 +76,10 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
     }
   });
   s.etat.surMaj(s.dessiner);
+  // "Plus tard" is shared by every tablet: the set comes from the integration, its own presses
+  // included, and a displayed card that leaves gives way through the stack's usual `followStack`.
+  subscribeSnoozes(s.cx, (keys) => { s.snoozed = keys; s.dessiner(); },
+    { now: () => s.d.maintenant().getTime(), minuteurFn: s.d.minuteurFn });
 
   // Task 9: the screen never goes blank after a cut — it keeps the last known state and greys it
   // out, rather than staying frozen without saying so. `cx.surSilence` is called back every 5 s by
@@ -126,19 +132,22 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
   brancherGeste(gesteTuile);
   brancherGesteMaison(gesteTuile);
 
-  // Task 12: the media card (`rendu/media.ts`) and the mode blocks (`rendu/modes.ts`) call
+  // Task 12: the media card (`rendu/media.ts`) and the stack cards (`cards/actions.ts`) call
   // services directly — not through `createPress`, which is made for tiles with a STATE and an
   // optimistic feedback. A `media_pause` has no state to anticipate, and optimism on the volume
   // would lie about what the player actually applied (the rail gives its own immediate feedback,
   // locally, see `rendu/media.ts`). Set under the `initialise` guard like everything else:
-  // `brancherMedia`/`brancherModes` overwrite a module variable, calling them again on every
+  // `brancherMedia`/`wireCardActions` overwrite a module variable, calling them again on every
   // redraw would not leak but would install a fresh closure every 20 s, for nothing.
   const agir: Agir = (domaine, service, entite, data = {}) => {
     if (s.horsLigne) return;   // same refusal as `createPress`: never an action that lies
     s.cx.appelerService(domaine, service, { entity_id: entite, ...data });
   };
-  brancherMedia(agir);
-  brancherModes(agir);
+  // Pausing a remote source from here pins it (`media-choice.ts`); `settlePin` drops the pin on
+  // the next frame if it does not apply. The poster tones arrive asynchronously: repaint then.
+  brancherMedia(agir, (key) => { s.pinnedMedia = { key, paused: false }; }, s.dessiner);
+  onTonesReady(s.dessiner);
+  wireCardActions(agir);
   brancherMinuteurs(s, agir);
   brancherClim(s, agir);
 

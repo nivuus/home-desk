@@ -1,13 +1,19 @@
 import { html, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import type { Etat } from '../etat';
-import type { Ecran, EntreeSynthese } from '../ecran';
+import type { Ecran, EntreeSynthese } from '../screen-types';
 import type { Alerte } from '../contexte';
 import { icone } from './icones';
 import { ENTITE_ENTRETIEN } from './defaut';
 import { bouton, commandeActive, pressTile } from './tile';
-import { ordreCommandes, type ContexteModes } from '../modes';
+import { arrangementEcran, ordreCommandes, rangeeCompacte, type ContexteModes } from '../modes';
 import { AGENCEMENT_DEFAUT, type Agencement, type Zone } from '../agencement';
+import type { CardType } from '../stack/types';
+
+/** The timer entry tile, drawn by its caller for the place it takes: the Ambiance row
+ *  (`dansGrille` false), or the first place of the controls grid when the arrangement drops that
+ *  row (card-stack plan, 2026-10-24). */
+export type TuileMinuteur = (dansGrille: boolean) => TemplateResult;
 
 /** Tâche 8 bis : `alerteActive` (`contexte.ts`) existe et est testée depuis la tâche 2, mais rien
  *  ne l'appelait — cette fonction rend ce que `demarrage.ts` calcule dans le même gabarit `.t`/`.v`
@@ -48,7 +54,9 @@ import { AGENCEMENT_DEFAUT, type Agencement, type Zone } from '../agencement';
  *  ici), lisible d'un coup d'œil depuis l'autre bout de la pièce ; la seconde garde la phrase
  *  complète (`a.texte`). */
 export function rendreAlerte(a: Alerte): TemplateResult {
-  return html`<div class="alerte" data-zone="blocCentral" data-mvt="bloc:alerte">${icone('lock')}
+  // Its text as its motion state: another alert replacing this one swaps the block, never a jump.
+  return html`<div class="alerte" data-zone="blocCentral" data-mvt="bloc:alerte"
+    data-mvt-etat=${`${a.sujet}|${a.texte}`}>${icone('lock')}
     <div><div class="t">${a.sujet}</div><div class="v">${a.texte}</div></div></div>`;
 }
 
@@ -122,7 +130,7 @@ export function ligneSynthese(etat: Etat, entites: EntreeSynthese[]): { texte: s
 
 /** `data-zone` — INERTE POUR LE RENDU, et lu par une seule machine : `outils/mesurer-hauteurs.mjs`,
  *  qui relève dans un vrai navigateur ce que chaque zone de l'écran coûte en pixels. Ces hauteurs
- *  vivent ensuite dans `contrat/budget.json` (clé `hauteurs`), d'où `combien()` (`src/modes.ts`)
+ *  vivent ensuite dans `contrat/budget.json` (clé `hauteurs`), d'où `combien()` (`src/screen-budget.ts`)
  *  les relit pour CALCULER le nombre de commandes au lieu d'appliquer une table calibrée sur les
  *  585 px des Fire 7 — c'est ce qui permet à l'intégration Home Assistant de répondre « cet écran
  *  déborde de tant » pour une tablette quelconque.
@@ -173,7 +181,7 @@ export function rendreCorps(
   // puisse l'accueillir sans coûter une rangée de plus, et le budget de hauteur de l'accueil
   // cuisine est déjà saturé (585px, marge nulle). Optionnel et en dernière position, comme `ctx` :
   // le salon et le bureau ne le passent jamais et continuent de rendre exactement trois tuiles.
-  tuileMinuteur?: TemplateResult,
+  tuileMinuteur?: TuileMinuteur,
   // Tâche 17 : le bloc central affiche À CET INSTANT le détail des tâches d'entretien
   // (`rendreEntretien`, `rendu/defaut.ts`) — la ligne de synthèse doit alors taire son
   // « 3 tâches d'entretien », sinon le même compte s'écrit deux fois sur la même tablette, ce que
@@ -202,6 +210,10 @@ export function rendreCorps(
   // lui : sans lui, l'ordre est celui d'`AGENCEMENT_DEFAUT`, c'est-à-dire exactement celui que ce
   // gabarit écrivait en dur. Les tests de rendu existants restent donc verts sans être réécrits.
   agencement?: Agencement,
+  // Card-stack plan (2026-10-24): the type of the stack's HEAD card, `null` when no card is drawn
+  // (empty stack, alert, offline). It decides the block the budget bills and the controls'
+  // promotions (`arrangementEcran`/`ordreCommandes`, `modes.ts`).
+  stackHead: CardType | null = null,
 ): TemplateResult {
   // Modulateur `invites` : les écarts marqués `perso` (voiture, entretien) disparaissent — ils ne
   // regardent que Maxime. La porte déverrouillée, elle, reste : c'est une information de sécurité
@@ -226,7 +238,20 @@ export function rendreCorps(
   const affichables = recetteOuvrable
     ? utilisables
     : utilisables.filter((c) => c.vue !== '#recette' || !etat.isPresent(c.entite));
-  const commandes = ctx ? ordreCommandes(affichables, ctx) : affichables;
+  // 2026-10-24: the budget's arrangement (`arrangementEcran`, `modes.ts`), the same answer that
+  // cuts the grid. While a card is shown it may reduce the synthèse to one line and, if that is
+  // not enough, drop the Ambiance row — the owner's order (spec 2026-10-23). Without a context,
+  // the full composition, as before.
+  const arrangement = ctx ? arrangementEcran(ctx, stackHead) : undefined;
+  const rangeeAmbiance = arrangement?.rangeeAmbiance ?? true;
+  const syntheseReduite = arrangement?.syntheseReduite ?? false;
+  // The timer tile survives a dropped Ambiance row: it takes the FIRST place of the controls grid
+  // and one control gives way, so the grid keeps the rows the budget counted. A grid with no
+  // place at all (a layout without the controls zone) leaves it out rather than open a row.
+  const tuileDansGrille = tuileMinuteur !== undefined && !rangeeAmbiance
+    && (arrangement?.commandes ?? 0) > 0;
+  const commandes = ctx
+    ? ordreCommandes(affichables, ctx, stackHead, tuileDansGrille ? 1 : 0) : affichables;
 
   // Les quatre zones mobiles, extraites du gabarit unique qu'elles formaient avant cette tâche —
   // chacune rend EXACTEMENT ce que ce gabarit rendait pour elle, commentaires HTML compris (ils
@@ -270,7 +295,7 @@ export function rendreCorps(
             <div class="ambiance" data-mvt="tuile:amb-${a.entite}"
                  @pointerdown=${(ev: PointerEvent) => pressTile(ev, etat, a)}>
               ${icone(a.icone)}<span>${a.libelle}</span></div>`)}
-          ${tuileMinuteur ?? ''}
+          ${tuileMinuteur?.(false) ?? ''}
         </div>`;
   const RENDU_COMMANDES = html`
         <!-- repeat CLÉ PAR ENTITÉ, jamais un simple .map : sans clé, lit réutilise les nœuds DOM DANS
@@ -299,7 +324,8 @@ export function rendreCorps(
              (Note tâche 3 du plan 2 : cette mesure suppose l'agencement PAR DÉFAUT, où commandes
              précède effectivement blocCentral. Un agencement personnalisé qui inverserait les deux
              n'est pas revisité ici — hors périmètre de cette tâche.) -->
-        <div class="commandes" data-zone="commandes" data-mvt="ligne:commandes">
+        <div class="commandes ${rangeeCompacte(commandes.length + (tuileDansGrille ? 1 : 0), arrangement?.commandes ?? 0) ? 'compacte' : ''}" data-zone="commandes" data-mvt="ligne:commandes">
+          ${tuileDansGrille ? tuileMinuteur!(true) : ''}
           ${repeat(commandes, (c) => c.entite,
                    (c) => bouton(etat, c, etat.estUtilisable(c.entite)
                      && commandeActive(c.entite, etat.lire(c.entite)!.etat), 'commande'))}
@@ -329,7 +355,8 @@ export function rendreCorps(
              page cuisine, en comptant les enfants de .synthese). Marquer .synthese couvre
              .synthese-texte et .ecart, qui sont ses descendants : la règle d'imbrication veut
              un ancêtre STRICT qui bouge dans la même différence, pas une marque sur chaque nœud. -->
-        <div class="synthese" data-zone="synthese" data-mvt="ligne:synthese"
+        <div class="synthese ${syntheseReduite ? 'reduite' : ''}" data-zone="synthese"
+             data-mvt="ligne:synthese" data-mvt-swap data-mvt-etat=${`${s.texte}|${s.ecarts.join(',')}`}
              @pointerdown=${() => (location.hash = '#taches')}>${icone('lock')}
           <div class="synthese-texte">${s.texte} <span class="ecart">${s.ecarts.join(', ')}</span></div>
         </div>`;
@@ -338,7 +365,9 @@ export function rendreCorps(
   // tuileMinuteur, commandes, blocCentral, RENDU_*). L'ORDRE d'itération vient de l'agencement,
   // jamais de l'ordre des clés de cet objet.
   const ZONES: Record<Zone, () => RenduZone> = {
-    ambiances: () => (piece.ambiances.length || tuileMinuteur ? RENDU_AMBIANCES : undefined),
+    // Dropped whole (label included) when the arrangement drops it, same rule as an empty row.
+    ambiances: () => (rangeeAmbiance && (piece.ambiances.length || tuileMinuteur)
+      ? RENDU_AMBIANCES : undefined),
     // blocCentral n'a jamais eu de gabarit à LUI dans ce fichier : ce paramètre porte déjà son
     // propre data-zone="blocCentral" (media.ts, modes.ts, defaut.ts, minuteur.ts, voiture.ts, ce
     // fichier pour alerte/hors-ligne) depuis la tâche 14. Placé TEL QUEL, jamais enveloppé ni
@@ -354,7 +383,7 @@ export function rendreCorps(
     // Le corps ne connaît donc plus demain du tout : le bandeau en est seul propriétaire, jamais
     // deux fois la même donnée sur la même tablette.
     blocCentral: () => blocCentral,
-    commandes: () => (commandes.length ? RENDU_COMMANDES : undefined),
+    commandes: () => (commandes.length || tuileDansGrille ? RENDU_COMMANDES : undefined),
     synthese: () => RENDU_SYNTHESE,
   };
   // Relecture finale du plan 2 (I2) : repli PAR CHAMP, jamais par objet. `(agencement ??

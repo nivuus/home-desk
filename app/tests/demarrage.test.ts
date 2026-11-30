@@ -6,8 +6,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { startScreen, startWithScreen } from '../src/demarrage';
 import { niveauDemande } from '../src/mouvement';
+import { PALETTE_MS } from '../src/mouvement/grammaire';
 import { Connexion } from '../src/connexion';
-import type { Ecran } from '../src/ecran';
+import type { Ecran } from '../src/screen-types';
 import type { EvenementEtat } from '../src/connexion';
 // Tâche 12 : le double de connexion, les stockages et la pièce vide vivent désormais dans
 // `tests/aides.ts`, partagés avec `tests/orchestration.test.ts` — déplacés sans une ligne de
@@ -117,6 +118,7 @@ describe('startScreen', () => {
         appelerService: vi.fn(),
         surSilence: (_cb: (ms: number) => void) => {},
         listerTaches: async () => [],
+        jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
       }),
@@ -159,6 +161,17 @@ describe('startScreen', () => {
     expect(bascules.mock.calls.filter(([classe]) => classe === 'sombre')).toEqual([]);
     expect(racine.classList.contains('sombre')).toBe(true);
     bascules.mockRestore();
+  });
+
+  // The palette fade's end goes through the screen's own timer, like every other timer of the
+  // screen: on the engine's default `setTimeout` it outlived the mounted screen and fired after
+  // the test environment was torn down (`document is not defined`).
+  it('the palette fade is timed by the screen timer, not a bare setTimeout', async () => {
+    const { racine, pousser, minuteurFn } = await monterDemarrage(ECRANS.salon);
+    await pousser('sun.sun', 'above_horizon');
+    await pousser('media_player.televiseur_salon_3', 'on');
+    expect(racine.classList.contains('fondu-palette')).toBe(true);
+    expect(minuteurFn.mock.calls.map(([, ms]) => ms)).toContain(PALETTE_MS);
   });
 
   // Ronde de correction 2 (CRITIQUE, récidive) : `createConnection` était appelé à chaque
@@ -282,6 +295,7 @@ describe('startScreen', () => {
         appelerService,
         surSilence: (_cb: (ms: number) => void) => {},
         listerTaches: async () => [],
+        jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
       }),
@@ -337,6 +351,7 @@ describe('startScreen', () => {
           appelerService: vi.fn(),
           surSilence: (_cb: (ms: number) => void) => {},
           listerTaches: async () => [],
+          jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
         }),
@@ -350,6 +365,14 @@ describe('startScreen', () => {
       // de la maison elle-même et n'est donc plus une alerte valide) + un capteur de mouvement à
       // `on` : la maison bouge encore, l'alerte reste au premier plan (cf. `alerteActive`).
       emettre!({ entity_id: 'lock.aqara_smart_lock_u200_lite', state: 'unlocked', attributes: {} });
+      emettre!({ entity_id: 'binary_sensor.capteur_humain', state: 'on', attributes: {} });
+      await vider();
+      // Just unlocked: a departure, the lock relocks itself (`DELAI_SERRURE_MS`, `alertes.ts`).
+      expect(racine.querySelector('.alerte')).toBeNull();
+
+      // Still unlocked five minutes later: the relock did not happen, the alert takes the block.
+      vi.setSystemTime(new Date(2026, 7, 1, 14, 5));
+      emettre!({ entity_id: 'binary_sensor.capteur_humain', state: 'off', attributes: {} });
       emettre!({ entity_id: 'binary_sensor.capteur_humain', state: 'on', attributes: {} });
       await vider();
 
@@ -395,6 +418,7 @@ describe('startScreen', () => {
         appelerService,
         surSilence: (_cb: (ms: number) => void) => {},
         listerTaches: async () => [{ uid: 'u1', texte: 'Changer une pile' }],
+        jetonValide: async () => 'a',
         envoyerCommande: async () => { throw new Error('websocket indisponible'); },
         abonner: () => {},
       }),
@@ -489,7 +513,8 @@ describe('tictacProgression — les trois refus', () => {
     const carte = racine.querySelector<HTMLElement>('.media');
     expect(carte, 'carte média introuvable — la source doit être en lecture').not.toBeNull();
     const tic = trouverTic(intervalFn);
-    const ecrit = vi.spyOn(carte!.style, 'setProperty');
+    // `--progression` lives on the progress row of the card (`rendu/media.ts`).
+    const ecrit = vi.spyOn(carte!.querySelector<HTMLElement>('.media-progression')!.style, 'setProperty');
 
     // Correction (ronde de correction 1, tâche 9) : ce nettoyage restaurait un descripteur sur
     // `Document.prototype` — jamais modifié par la ligne juste en dessous, qui pose `hidden` en
@@ -541,7 +566,7 @@ describe('tictacProgression — les trois refus', () => {
       // séparément du précédent (« aucune carte »).
       expect(carte, 'carte média introuvable — la source doit être en lecture').not.toBeNull();
       const tic = trouverTic(intervalFn);
-      const ecrit = vi.spyOn(carte!.style, 'setProperty');
+      const ecrit = vi.spyOn(carte!.querySelector<HTMLElement>('.media-progression')!.style, 'setProperty');
 
       tic();
 
@@ -606,6 +631,16 @@ describe('mouvement=aucun (URL) — câblage du moteur (ronde de correction 1, t
 // (`modes.ts`) — mais rien ne les reliait encore. Comme pour l'appui sur une commande ou le
 // cochage d'une tâche plus haut dans ce fichier, c'est le seul niveau où l'on peut prouver que
 // le geste réel sur le DOM aboutit au bon appel de service `timer.*`.
+/** Presses the displayed card's button `i` (0, 1, 2): down then up in place, as a card button acts
+ *  on release (`cardPress`, `rendu/card-frame.ts`). */
+function boutonCarte(racine: HTMLElement, i: number): void {
+  const el = racine.querySelectorAll('.carte .actions > *')[i];
+  expect(el?.classList.contains('bouton'), `card button ${i} must be drawn`).toBe(true);
+  for (const type of ['pointerdown', 'pointerup']) {
+    el.dispatchEvent(new PointerEvent(type, { clientX: 10, clientY: 10, pointerId: 1, bubbles: true }));
+  }
+}
+
 describe('minuteurs de cuisine', () => {
   const cuisine = ECRANS.cuisine;
 
@@ -620,8 +655,8 @@ describe('minuteurs de cuisine', () => {
   // quel que soit le jour où la suite est exécutée.
   const MAINTENANT_FIXE = new Date(2026, 7, 1, 14, 0).getTime();
 
-  async function monterCuisine() {
-    const m = await monterDemarrage(cuisine);
+  async function monterCuisine(options: Parameters<typeof monterDemarrage>[1] = {}) {
+    const m = await monterDemarrage(cuisine, options);
     await m.pousser('timer.cuisine', 'idle', {});
     await m.pousser('timer.cuisine_2', 'idle', {});
     await m.pousser('timer.cuisine_3', 'idle', {});
@@ -663,7 +698,7 @@ describe('minuteurs de cuisine', () => {
   });
 
   it('règle la durée et l\'étiquette, puis démarre le premier slot libre', async () => {
-    const m = await monterCuisine();
+    const m = await monterCuisine({ commandes: { call_service: () => null } });
     m.racine.querySelector<HTMLElement>('[data-minuteur-entree]')!
       .dispatchEvent(new Event('pointerdown'));
 
@@ -674,12 +709,50 @@ describe('minuteurs de cuisine', () => {
     m.racine.querySelector<HTMLElement>('[data-action="demarrer"]')!
       .dispatchEvent(new Event('pointerdown'));
 
-    expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
-      { entity_id: 'timer.cuisine', duration: '00:12:00' });
-    expect(m.appelerService).toHaveBeenCalledWith('input_text', 'set_value',
-      { entity_id: 'input_text.minuteur_cuisine_nom', value: 'Pâtes' });
+    expect(m.envoyerCommande).toHaveBeenCalledWith({
+      type: 'call_service', domain: 'input_text', service: 'set_value',
+      service_data: { entity_id: 'input_text.minuteur_cuisine_nom', value: 'Pâtes' },
+    });
     expect(m.appelerService).toHaveBeenCalledWith('input_number', 'set_value',
       { entity_id: 'input_number.duree_minuteur_cuisine', value: 12 });
+    await vider();
+    expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
+      { entity_id: 'timer.cuisine', duration: '00:12:00' });
+  });
+
+  // Measured on the kitchen tablet (2026-11-13): started before its label was written, the timer
+  // card came in as « N° 1 » and swapped to its label 160 ms later — a flicker between two states.
+  it('ne démarre le minuteur qu\'une fois son étiquette écrite par Home Assistant', async () => {
+    let ecrire: (v: unknown) => void = () => {};
+    const m = await monterCuisine({
+      commandes: { call_service: () => new Promise((r) => { ecrire = r; }) },
+    });
+    m.racine.querySelector<HTMLElement>('[data-minuteur-entree]')!
+      .dispatchEvent(new Event('pointerdown'));
+    m.racine.querySelectorAll<HTMLElement>('.mn-etiquette')[0]
+      .dispatchEvent(new Event('pointerdown'));
+    m.racine.querySelector<HTMLElement>('[data-action="demarrer"]')!
+      .dispatchEvent(new Event('pointerdown'));
+    await vider();
+    expect(m.appelerService).not.toHaveBeenCalledWith('timer', 'start', expect.anything());
+    ecrire(null);
+    await vider();
+    expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
+      { entity_id: 'timer.cuisine', duration: '00:07:00' });
+  });
+
+  it('démarre quand même le minuteur si l\'étiquette n\'a pas pu être écrite', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const m = await monterCuisine();   // `call_service` not doubled: the command rejects
+    m.racine.querySelector<HTMLElement>('[data-minuteur-entree]')!
+      .dispatchEvent(new Event('pointerdown'));
+    m.racine.querySelector<HTMLElement>('[data-action="demarrer"]')!
+      .dispatchEvent(new Event('pointerdown'));
+    await vider();
+    expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
+      { entity_id: 'timer.cuisine', duration: '00:07:00' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('input_text.minuteur_cuisine_nom'));
+    warn.mockRestore();
   });
 
   it('revient à l\'accueil après avoir démarré', async () => {
@@ -688,20 +761,23 @@ describe('minuteurs de cuisine', () => {
       .dispatchEvent(new Event('pointerdown'));
     m.racine.querySelector<HTMLElement>('[data-action="demarrer"]')!
       .dispatchEvent(new Event('pointerdown'));
+    expect(location.hash).toBe('');
+    await vider();
     expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
       { entity_id: 'timer.cuisine', duration: '00:07:00' });
-    expect(location.hash).toBe('');
   });
 
-  // Le bouton « Nouveau » (liste, au moins deux minuteurs déjà actifs) ouvre le MÊME écran plein
-  // que la tuile d'entrée de la rangée « Ambiance » — les deux appellent `actions.ouvrir()`.
-  it('« Nouveau » ouvre le même écran plein', async () => {
+  // Card-stack task 6: the list's « Nouveau » left with the timer block. Under the timer card the
+  // Ambiance row drops and the entry tile takes the first place of the controls grid: it is the
+  // one way in, and opens the same full screen (`actions.ouvrir()`).
+  it('under the timer card, the entry tile in the grid opens the same full screen', async () => {
     const m = await monterCuisine();
     await m.pousser('timer.cuisine', 'active',
       { finishes_at: new Date(MAINTENANT_FIXE + 60_000).toISOString() });
     await m.pousser('timer.cuisine_2', 'active',
       { finishes_at: new Date(MAINTENANT_FIXE + 60_000).toISOString() });
-    m.racine.querySelector<HTMLElement>('[data-action="nouveau"]')!
+    expect(m.racine.querySelector('.carte[data-card^="minuteur:"]')).not.toBeNull();
+    m.racine.querySelector<HTMLElement>('.commandes [data-minuteur-entree]')!
       .dispatchEvent(new Event('pointerdown'));
     expect(location.hash).toBe('#minuteur');
     location.hash = '';
@@ -718,7 +794,7 @@ describe('minuteurs de cuisine', () => {
       { finishes_at: new Date(MAINTENANT_FIXE + 60_000).toISOString() });
     await m.pousser('timer.cuisine_2', 'active',
       { finishes_at: new Date(MAINTENANT_FIXE + 60_000).toISOString() });
-    m.racine.querySelector<HTMLElement>('[data-action="nouveau"]')!
+    m.racine.querySelector<HTMLElement>('[data-minuteur-entree]')!
       .dispatchEvent(new Event('pointerdown'));
     expect(location.hash).toBe('#minuteur');
 
@@ -730,21 +806,26 @@ describe('minuteurs de cuisine', () => {
     location.hash = '';
   });
 
-  it('ne rend aucune commande pendant qu\'un minuteur tourne', async () => {
+  it('rend deux commandes pendant qu\'un minuteur tourne : la carte gravit l\'échelle', async () => {
     const m = await monterCuisine();
     await m.pousser('timer.cuisine', 'active',
       { finishes_at: new Date(MAINTENANT_FIXE + 60_000).toISOString() });
-    expect(m.racine.querySelectorAll('.commande')).toHaveLength(0);
-    expect(m.racine.querySelector('.minuteurs')).not.toBeNull();
+    // Card-stack plan, task 1: the timer is a `carte`, which the ladder fits with two controls at
+    // 585 px (it used to be a 215 px block that left none). Task 6: the Ambiance row dropped, the
+    // entry tile is the first of the two places.
+    const places = m.racine.querySelectorAll('.commandes .commande');
+    expect(places).toHaveLength(2);
+    expect(places[0].hasAttribute('data-minuteur-entree')).toBe(true);
+    expect(m.racine.querySelector('.carte[data-card^="minuteur:"]')).not.toBeNull();
   });
 
   it('affiche le décompte dès qu\'un minuteur tourne, et le retire à la fin', async () => {
     const m = await monterCuisine();
     await m.pousser('timer.cuisine', 'active',
       { finishes_at: new Date(MAINTENANT_FIXE + 300_000).toISOString() });
-    expect(m.racine.querySelector('.minuteurs')).not.toBeNull();
+    expect(m.racine.querySelector('.carte[data-card^="minuteur:"]')).not.toBeNull();
     await m.pousser('timer.cuisine', 'idle', {});
-    expect(m.racine.querySelector('.minuteurs')).toBeNull();
+    expect(m.racine.querySelector('.carte[data-card^="minuteur:"]')).toBeNull();
     expect(m.racine.querySelector('.prevision, .corps')).not.toBeNull();
   });
 
@@ -752,11 +833,10 @@ describe('minuteurs de cuisine', () => {
     const m = await monterCuisine();
     await m.pousser('timer.cuisine', 'active',
       { finishes_at: new Date(MAINTENANT_FIXE + 300_000).toISOString() });
-    m.racine.querySelector<HTMLElement>('[data-action="plus"]')!
-      .dispatchEvent(new Event('pointerdown'));
-    // 300 s restantes + 300 s = 10 min. `timer.change` échouerait ici côté HA (relevé en tâche 1).
+    boutonCarte(m.racine, 0);                                        // the card's « +1 min »
+    // 300 s restantes + 60 s = 6 min. `timer.change` échouerait ici côté HA (relevé en tâche 1).
     expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
-      { entity_id: 'timer.cuisine', duration: '00:10:00' });
+      { entity_id: 'timer.cuisine', duration: '00:06:00' });
     expect(m.appelerService).not.toHaveBeenCalledWith('timer', 'change', expect.anything());
   });
 
@@ -780,7 +860,7 @@ describe('minuteurs de cuisine', () => {
     const m = await monterCuisine();
     await m.pousser('timer.cuisine', 'active',
       { finishes_at: new Date(MAINTENANT_FIXE + 300_000).toISOString() });
-    expect(m.racine.querySelector('.minuteurs')).not.toBeNull();
+    expect(m.racine.querySelector('.carte[data-card^="minuteur:"]')).not.toBeNull();
 
     location.hash = '#maison';
     window.dispatchEvent(new Event('hashchange'));
@@ -788,7 +868,7 @@ describe('minuteurs de cuisine', () => {
     // réglage en plein écran » ci-dessus, l'accueil sortant (minuteur compris) survit le temps
     // d'une micro-tâche dans `#mvt-fantomes`.
     await vider();
-    expect(m.racine.querySelector('.minuteurs')).toBeNull();
+    expect(m.racine.querySelector('.carte[data-card^="minuteur:"]')).toBeNull();
 
     const tic = m.intervalFn.mock.calls.filter((c: any[]) => c[1] === 1000).map((c: any[]) => c[0]);
     expect(() => { for (const t of tic) t(); }).not.toThrow();
@@ -814,8 +894,7 @@ describe('minuteurs de cuisine', () => {
     const m = await monterCuisine();
     await m.pousser('timer.cuisine', 'active',
       { finishes_at: new Date(MAINTENANT_FIXE + 300_000).toISOString() });
-    m.racine.querySelector<HTMLElement>('[data-action="marche"]')!
-      .dispatchEvent(new Event('pointerdown'));
+    boutonCarte(m.racine, 1);
     expect(m.appelerService).toHaveBeenCalledWith('timer', 'pause', { entity_id: 'timer.cuisine' });
   });
 
@@ -827,8 +906,7 @@ describe('minuteurs de cuisine', () => {
   it('reprend un minuteur en pause SANS repartir de zéro (aucune duration)', async () => {
     const m = await monterCuisine();
     await m.pousser('timer.cuisine', 'paused', { remaining: '00:02:00' });
-    m.racine.querySelector<HTMLElement>('[data-action="marche"]')!
-      .dispatchEvent(new Event('pointerdown'));
+    boutonCarte(m.racine, 1);
     expect(m.appelerService).toHaveBeenCalledWith('timer', 'start', { entity_id: 'timer.cuisine' });
   });
 
@@ -836,8 +914,7 @@ describe('minuteurs de cuisine', () => {
     const m = await monterCuisine();
     await m.pousser('timer.cuisine', 'active',
       { finishes_at: new Date(MAINTENANT_FIXE + 300_000).toISOString() });
-    m.racine.querySelector<HTMLElement>('[data-action="annuler"]')!
-      .dispatchEvent(new Event('pointerdown'));
+    boutonCarte(m.racine, 2);
     expect(m.appelerService).toHaveBeenCalledWith('timer', 'cancel', { entity_id: 'timer.cuisine' });
   });
 
@@ -974,13 +1051,14 @@ describe('minuteurs de cuisine', () => {
  *  tenu par `corps.test.ts > une tuile minuteur seule suffit à garder la rangée`).
  *
  *  Comment il est observable, puisque `rangeeAmbiance` n'est jamais exporté : par le nombre de
- *  commandes. En mode `media`, `combien('media', true)` rend 2 et `combien('media', false)` rend 4
- *  (table de vérité gelée, `tests/budget.test.ts`). Une cuisine privée de ses ambiances mais qui
- *  garde ses trois `minuteurs` doit donc rendre DEUX commandes — le nombre d'une pièce qui paie sa
- *  rangée. Sans le correctif, elle en rendrait davantage : elle dépenserait une place que la
- *  rangée occupe déjà à l'écran. */
+ *  commandes. Card-stack plan, task 1: the timer is a `carte`, which climbs the ladder, so at
+ *  585 px both values of `rangeeAmbiance` end on the same two controls and no row. On a screen
+ *  tall enough to keep the row (688 px: `combien('carte', true, 688)` is 2, `combien('carte',
+ *  false, 688)` is 4, `tests/budget.test.ts`) a kitchen without ambiances but with its three
+ *  `minuteurs` pays for its row and renders TWO controls; without the fix it would render four,
+ *  spending places the row already takes. */
 describe('minuteurs sans ambiance : le contexte budgète la rangée que le gabarit rend', () => {
-  const cuisineSansAmbiance: Ecran = { ...ECRANS.cuisine, ambiances: [] };
+  const cuisineSansAmbiance: Ecran = { ...ECRANS.cuisine, ambiances: [], hauteurUtile: 688 };
 
   it('garde la rangée Ambiance pour la seule tuile minuteur, et lui fait payer sa place', async () => {
     const m = await monterDemarrage(cuisineSansAmbiance, {
@@ -989,8 +1067,7 @@ describe('minuteurs sans ambiance : le contexte budgète la rangée que le gabar
         ['cover.rideau_cuisine', 'closed', { current_position: 0 }],
         ['todo.home_stock_shopping', '5'],
         ['sensor.home_stock_next_meal', '2'],
-        ['media_player.musique_cuisine', 'playing',
-         { media_title: 'Blinding Lights', supported_features: 1 }],
+        ['timer.cuisine', 'paused', { remaining: '0:05:00', duration: '0:10:00' }],
       ],
     });
     // Le gabarit rend bien la rangée, sur la seule tuile minuteur (aucune ambiance déclarée).
@@ -998,8 +1075,9 @@ describe('minuteurs sans ambiance : le contexte budgète la rangée que le gabar
     expect(groupe, 'la rangée Ambiance doit exister pour la tuile minuteur seule').not.toBeNull();
     expect(groupe!.style.getPropertyValue('--ambiances')).toBe('1');
     expect(m.racine.querySelector('[data-minuteur-entree]')).not.toBeNull();
-    // Et le contexte l'a budgétée : mode média sous rangée d'ambiance, donc DEUX commandes.
-    expect(m.racine.querySelector('.media'), 'le mode media doit être atteint').not.toBeNull();
+    // And the context budgeted it: a card under an Ambiance row, hence two controls.
+    expect(m.racine.querySelector('.carte[data-card^="minuteur:"]'),
+           'the timer card must be drawn').not.toBeNull();
     expect(m.racine.querySelectorAll('.commande')).toHaveLength(2);
   });
 });
@@ -1012,6 +1090,9 @@ describe('réveil de l\'écran de nuit', () => {
     expect(m.racine.querySelector('.nuit')).not.toBeNull();
 
     m.racine.querySelector<HTMLElement>('.nuit')!.dispatchEvent(new Event('pointerdown'));
+    // The night screen now dissolves into the woken view: its clone stays in `#mvt-fantomes` for
+    // the length of that fade. `vider()` lets the test double's animation conclude first.
+    await vider();
     expect(m.racine.querySelector('.nuit')).toBeNull();
     expect(m.racine.querySelector('.corps')).not.toBeNull();
 
@@ -1030,6 +1111,7 @@ describe('réveil de l\'écran de nuit', () => {
   it('réarme le délai à chaque contact', async () => {
     const m = await monterDemarrage(ECRANS.cuisine, { maintenant: nuit });
     m.racine.querySelector<HTMLElement>('.nuit')!.dispatchEvent(new Event('pointerdown'));
+    await vider();   // the night screen's dissolving clone, as in the test above
     const premier = m.minuteurFn.mock.calls.filter((c: any[]) => c[1] === 45_000).pop()!;
     m.racine.querySelector<HTMLElement>('.corps')!.dispatchEvent(new Event('pointerdown'));
     const second = m.minuteurFn.mock.calls.filter((c: any[]) => c[1] === 45_000).pop()!;
@@ -1055,7 +1137,7 @@ describe('réveil de l\'écran de nuit', () => {
     await m.pousser('timer.cuisine_3', 'idle', {});
 
     m.racine.querySelector<HTMLElement>('.nuit')!.dispatchEvent(new Event('pointerdown'));
-    expect(m.racine.querySelector('.minuteurs')).not.toBeNull();
+    expect(m.racine.querySelector('.carte[data-card^="minuteur:"]')).not.toBeNull();
     const avant = m.racine.querySelector('.mn-temps')!.textContent;
 
     const tic = m.intervalFn.mock.calls.filter((c: any[]) => c[1] === 1000).map((c: any[]) => c[0]);
@@ -1329,14 +1411,14 @@ describe('repli du bloc par défaut vers l\'entretien', () => {
       .toContain("2 tâches d'entretien");
   });
 
-  // Un mode plus prioritaire (ici le ménage) confisque le bloc central : l'entretien n'est PLUS
+  // Une carte (ici le ménage) confisque le bloc central : l'entretien n'est PLUS
   // affiché nulle part, donc la synthèse doit le reprendre. C'est exactement ce qu'un masquage posé
   // sur la pièce (et non sur le rendu réel) ferait disparaître à tort.
   it('la synthèse reprend sa mention dès qu\'un mode prioritaire confisque le bloc', async () => {
     const m = await monterDemarrage(ECRANS.cuisine, { taches: ENTRETIEN });
     await m.pousser('todo.maintenance', '2', {});
     await m.pousser('vacuum.aspirateur_cuisine', 'cleaning', { battery_level: 80 });
-    expect(m.racine.querySelector('.mode-bloc .t')?.textContent).toBe('Ménage');
+    expect(m.racine.querySelector('.carte[data-card^="aspirateur:"]')).not.toBeNull();
     expect(m.racine.querySelector('.synthese .ecart')?.textContent).toContain('2 tâches d\'entretien');
   });
 
@@ -1530,11 +1612,15 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
         prete: () => Promise.resolve(),
         surChangement: () => {}, surSilence: () => {},
         appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
+        jetonValide: async () => 'a',
         abonner: () => {},
       }),
       intervalFn: vi.fn() as any,
       minuteurFn: vi.fn() as any,
       maintenant: () => new Date(2026, 7, 1, 14, 0),
+      // The bare `envoyerCommande` double answers nothing: without this, the house list would come
+      // back corrupt and the body would never mount behind the screen these tests resolve.
+      loadHouse: async () => ({ ok: true as const, value: { sources: [], appareils: [] } }),
       ...sur,
     };
   }
@@ -1656,6 +1742,7 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
       connecter: () => Promise.resolve(), prete: () => Promise.resolve(),
       surChangement: () => {}, surSilence: () => {},
       appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
+      jetonValide: async () => 'a',
       abonner: () => {},
     }));
     await startScreen(document.createElement('div'), 'Salon', deps({
@@ -1682,6 +1769,7 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
         prete: () => pretePromesse,
         surChangement: () => {}, surSilence: () => {},
         appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
+        jetonValide: async () => 'a',
         abonner: () => {},
       }),
       chargerEcran,
@@ -1717,6 +1805,7 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
         prete: () => Promise.resolve(),
         surChangement: () => {}, surSilence: () => {},
         appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
+        jetonValide: async () => 'a',
         abonner: (commande: Record<string, unknown>, cb: (donnees: Record<string, unknown>) => void) => {
           if (commande.type === 'home_desk/abonner' && commande.nom === 'Salon') evenementCb = cb;
         },

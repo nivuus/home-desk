@@ -25,12 +25,30 @@ describe('collecterAlertes', () => {
     expect(alertes.find((a) => a.cle === 'eau')?.sujet).toBe('Fontaine');
   });
 
-  it('signale une porte déverrouillée', () => {
+  it('signale une porte restée déverrouillée cinq minutes', () => {
     const e = new Etat();
     e.appliquer({ entity_id: 'lock.aqara_smart_lock_u200_lite', state: 'unlocked', attributes: {} });
-    const alertes = collecterAlertes(e, 0);
+    const depuis = e.lire('lock.aqara_smart_lock_u200_lite')!.changeLe;
+    const alertes = collecterAlertes(e, depuis + 5 * 60_000);
     expect(alertes.map((a) => a.cle)).toContain('serrure');
     expect(alertes.find((a) => a.cle === 'serrure')?.sujet).toBe('Porte');
+  });
+
+  // 2026-11-30: the lock relocks itself after two minutes; an unlock is a departure, and the alert
+  // took the living room's car block (and its climate button) at that very moment.
+  it('se tait tant que la porte vient d\'être déverrouillée (départ, reverrouillage automatique)', () => {
+    const e = new Etat();
+    e.appliquer({ entity_id: 'lock.aqara_smart_lock_u200_lite', state: 'unlocked', attributes: {} });
+    const depuis = e.lire('lock.aqara_smart_lock_u200_lite')!.changeLe;
+    expect(collecterAlertes(e, depuis)).toEqual([]);
+    expect(collecterAlertes(e, depuis + 5 * 60_000 - 1)).toEqual([]);
+  });
+
+  it('une panne sans délai déclaré parle tout de suite', () => {
+    const e = new Etat();
+    e.appliquer({ entity_id: 'binary_sensor.eversweet_3_pro_uvc_niveau_d_eau', state: 'on', attributes: {} });
+    const depuis = e.lire('binary_sensor.eversweet_3_pro_uvc_niveau_d_eau')!.changeLe;
+    expect(collecterAlertes(e, depuis).map((a) => a.cle)).toEqual(['eau']);
   });
 
   // Ronde de correction 1 (IMPORTANT), justification corrigée en ronde de correction 2 : la

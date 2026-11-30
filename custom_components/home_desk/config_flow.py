@@ -66,7 +66,7 @@ in the identity, never in `list_sections.py`.
 **Review round 1, second rejection: `hauteurUtile` also carries the contract
 bounds** (`schema.HAUTEUR_MIN`/`HAUTEUR_MAX`, 320 and 4000 px). The budget
 alone does not cover them: a huge height (10,000 px, for example) NEVER
-overflows (`check_budget` returns 0 for it), and without this second guard the
+overflows (`screen_overflow` returns 0 for it), and without this second guard the
 form accepted it — only for `schema.valider()` to reject it later,
 reversing exactly what this task exists to avoid (reject at
 input time, not in front of the tablet). The guard reuses `schema.hauteur_utile`,
@@ -92,13 +92,14 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from . import schema
-from .budget import BUDGET, check_budget
+from .budget import BUDGET, screen_overflow
 from .const import (
     DOMAIN,
     ERROR_BUDGET_UNTENABLE,
     ERROR_HEIGHT_OUT_OF_BOUNDS,
     ERROR_NAME_ALREADY_USED,
     ERROR_NAME_EMPTY,
+    SUBENTRY_HOUSE,
     SUBENTRY_SCREEN,
     VERSION_CONFIG,
 )
@@ -110,6 +111,7 @@ from .formulaire import reafficher
 # of the package, this module no longer names `_async_update` itself.
 from . import garde_ecran
 from .list_sections import ListSectionsMixin
+from .maison import HouseSubentryFlow
 from .list_fields import SECTIONS
 # Task 7: the two "object" sections (Blocks and modes, Car) live
 # in their OWN mixin, `objets.py` — extracted from this module to stay
@@ -208,8 +210,8 @@ def _valider_identite(user_input: dict[str, Any], *, noms_existants: frozenset[s
         errors["nom"] = ERROR_NAME_ALREADY_USED
         description_placeholders["nom"] = nom
         return errors, description_placeholders, None
-    deborde = check_budget(
-        "defaut", rangee_ambiance=True, hauteur_utile=user_input["hauteurUtile"]
+    deborde = screen_overflow(
+        None, rangee_ambiance=True, hauteur_utile=user_input["hauteurUtile"]
     )
     if deborde:
         errors["hauteurUtile"] = ERROR_BUDGET_UNTENABLE
@@ -262,8 +264,8 @@ class HomeDeskConfigFlow(ConfigFlow, domain=DOMAIN):
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
         """The subentry types the "Tablettes murales" (wall tablets) entry can
-        carry. Only one for now: a tablet screen."""
-        return {SUBENTRY_SCREEN: EcranSubentryFlow}
+        carry: a tablet screen, and the house (its shared media sources)."""
+        return {SUBENTRY_SCREEN: EcranSubentryFlow, SUBENTRY_HOUSE: HouseSubentryFlow}
 
 
 class EcranSubentryFlow(ListSectionsMixin, SectionsObjetMixin, ConfigSubentryFlow):

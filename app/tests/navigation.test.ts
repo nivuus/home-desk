@@ -16,7 +16,8 @@
 //      la page, jamais une fois par redessin (deuxième piège déjà payé dans ce projet).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { startWithScreen, type ConnexionLike } from '../src/demarrage';
-import { ECRANS, type Ecran } from '../src/ecran';
+import { ECRANS } from '../src/ecran';
+import type { Ecran } from '../src/screen-types';
 import { RefusHA, type EvenementEtat } from '../src/connexion';
 import { CLE_RECETTE } from '../src/recette-en-cours';
 import { ENTREE_MS, GARDE_MS, PALETTE_MS } from '../src/mouvement/grammaire';
@@ -73,6 +74,7 @@ function connexionFactice(): ConnexionLike {
     // fichier ne teste le grisage, donc pas besoin de faire autre chose que satisfaire le type.
     surSilence: (_cb: (ms: number) => void) => {},
     listerTaches: async () => [],
+    jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
     abonner: () => {},
   };
@@ -198,6 +200,9 @@ describe('navigation (nuit / toute la maison)', () => {
 
     maintenant = new Date(2026, 7, 1, 23, 0);   // l'heure bascule, aucun contact entre-temps
     rappelHorloge!();
+    // The whole-house view dissolves into the night screen: its clone lives in `#mvt-fantomes`
+    // for the length of that fade, until the test double's animation concludes.
+    await vider();
 
     expect(racine.querySelector('.nuit')).not.toBeNull();
     expect(racine.querySelector('.grille')).toBeNull();
@@ -510,6 +515,7 @@ describe('navigation (nuit / toute la maison)', () => {
           appelerService: vi.fn(),
           surSilence: (_cb: (ms: number) => void) => {},
           listerTaches: async () => [],
+          jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
         }),
@@ -583,6 +589,7 @@ describe('vue recette (#recette)', () => {
     'home_stock/recipe/get': () => recette,
     'home_stock/meal/preview': () => apercu,
     'home_stock/meal/validate': () => ({ meal_id: 139 }),
+    call_service: () => null,
   });
 
   /** Un montage de cuisine avec un repas planifié et les trois commandes doublées — le cas
@@ -691,7 +698,13 @@ describe('vue recette (#recette)', () => {
 
     // Le bloc réduit rouvre la vue LÀ OÙ ON L'AVAIT LAISSÉE : c'est tout l'intérêt de « Réduire »
     // plutôt que « Terminer » — sans ça, revenir à sa recette coûterait de retrouver son étape.
-    appuyer(m.racine, '.mode-bloc');
+    // Card-stack task 6: the reduced recipe is the recipe card; its primary button reopens the
+    // view, on release like every card button (`cardPress`).
+    const rouvrir = m.racine.querySelector('.carte[data-card^="recette:"] .bouton.primaire');
+    expect(rouvrir, 'the recipe card must be drawn').not.toBeNull();
+    for (const type of ['pointerdown', 'pointerup']) {
+      rouvrir!.dispatchEvent(new PointerEvent(type, { clientX: 10, clientY: 10, pointerId: 1, bubbles: true }));
+    }
     await viderApresHash();
     expect(m.racine.querySelector('[data-mvt="vue:recette"]')).not.toBeNull();
     expect(m.racine.querySelector('.recette-pages')?.textContent).toBe('2/2');
@@ -884,10 +897,13 @@ describe('vue recette (#recette)', () => {
       await m.pousser('timer.cuisine', 'idle', {});
       await ouvrir();
       appuyer(m.racine, '.recette-minuteur');
+      expect(m.envoyerCommande).toHaveBeenCalledWith({
+        type: 'call_service', domain: 'input_text', service: 'set_value',
+        service_data: { entity_id: 'input_text.minuteur_cuisine_nom', value: 'Pâtes' },
+      });
+      await vider();
       expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
         { entity_id: 'timer.cuisine', duration: '00:10:00' });
-      expect(m.appelerService).toHaveBeenCalledWith('input_text', 'set_value',
-        { entity_id: 'input_text.minuteur_cuisine_nom', value: 'Pâtes' });
     });
 
     // `rendreVueRecette` appelle `actions.minuteur(nom, secondes)` avec la durée du TAG même quand

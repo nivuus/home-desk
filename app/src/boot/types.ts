@@ -3,8 +3,8 @@
  *  real WebSocket, a real clock or a real page reload. */
 import type { Jetons, EvenementEtat } from '../connexion';
 import type { ConnexionAppelable } from '../interaction';
-import type { Ecran } from '../ecran';
-import type { ListEntry, Result, TransportConfig } from '../configuration';
+import type { Ecran } from '../screen-types';
+import type { House, ListEntry, Result, TransportConfig } from '../configuration';
 import type { chargerLottie } from '../lottie';
 
 /** What `startWithScreen` expects from a connection: just enough not to depend on the concrete
@@ -43,6 +43,10 @@ export type ConnexionLike = {
   /** The hot reload subscribes through here, with the integration's own command (see
    *  `Connexion.abonner`). */
   abonner(commande: Record<string, unknown>, cb: (evenement: Record<string, unknown>) => void): void;
+  /** A currently valid access token for the REST loaders (`boot/loaders.ts`), refreshed when it
+   *  is about to expire — see `Connexion.jetonValide`. Never read the token from storage: only
+   *  this method keeps it fresh while the websocket stays open. */
+  jetonValide(): Promise<string>;
 } & ConnexionAppelable;
 
 export type DependancesDemarrage = {
@@ -55,6 +59,9 @@ export type DependancesDemarrage = {
    *  path (`index.ts`, `data-piece`) serves the literal through the same door. */
   chargerEcran: (cx: TransportConfig, nom: string) => Promise<Result<Ecran>>;
   listerEcrans: (cx: TransportConfig) => Promise<Result<ListEntry[]>>;
+  /** The media sources and appliances shared by the house (`home_desk/maison`), loaded with the
+   *  screen. */
+  loadHouse: (cx: TransportConfig) => Promise<Result<House>>;
   /** Resolves the Lottie player, loading its bundle on first use (`lottie.ts`). Injectable so
    *  that the tests never inject a real `<script>`. */
   chargerLottie: () => ReturnType<typeof chargerLottie>;

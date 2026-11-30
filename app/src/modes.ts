@@ -11,20 +11,22 @@
  *
  *  Fonctions pures : aucune lecture d'`Etat` ici, seulement le contexte déjà réduit à des valeurs
  *  simples par l'appelant (`demarrage.ts`). C'est ce qui les rend testables sans navigateur. */
-import type { Bouton } from './ecran';
+import type { Bouton } from './screen-types';
 import { AGENCEMENT_DEFAUT } from './agencement';
 import type { Zone } from './agencement';
-import BUDGET from '../../contrat/budget.json';
-
-export { BUDGET };
+import { arrangement, BUDGET, type Arrangement } from './screen-budget';
+import type { CardType } from './stack/types';
 
 export type ModePrincipal =
   'alerte' | 'recette' | 'minuteur' | 'menage' | 'cinema' | 'media' | 'aeration' | 'voiture' | 'defaut';
 export type Modulateur = 'invites' | 'chaleur';
+/** The modes that keep a condition. `menage` has none any more: it only orders the vacuum card
+ *  in its rank (`stack/order.ts`), and that card decides from the screen's and the house's robots
+ *  (`cards/vacuum.ts`). */
+export type ModeConditionne = Exclude<ModePrincipal, 'menage'>;
 
 export type ContexteModes = {
   alerte: boolean;
-  aspirateurEnMarche: boolean;
   /** L'écran de télévision est allumé — indépendant de « quelque chose joue ». */
   ecranAllume: boolean;
   sourceJoue: boolean;
@@ -46,7 +48,8 @@ export type ContexteModes = {
    *  `voitureDeclaree: boolean` (qui déduisait ce fait de la simple présence de `piece.voiture`,
    *  un mécanisme que le repas/l'agenda n'auraient pas pu réutiliser sans en écrire un second en
    *  parallèle). Seule la valeur `'voiture'` change le MODE ci-dessous (`voiture` a un gabarit
-   *  plus haut, cf. `combien`) ; `'repas'`/`'agenda'`/`undefined` retombent tous sur `defaut` —
+   *  plus haut, cf. `combien`, `screen-budget.ts`) ; `'repas'`/`'agenda'`/`undefined` retombent
+   *  tous sur `defaut` —
    *  c'est `demarrage.ts`, qui seul connaît `agencement.blocDefaut` en clair, qui choisit ENSUITE
    *  quel contenu (repas, agenda, rien) remplit ce bloc, cf. `rendu/defaut.ts`. */
   blocDefaut?: 'voiture' | 'repas' | 'agenda';
@@ -55,7 +58,9 @@ export type ContexteModes = {
    *  mêmes 585 px. Une pièce qui a renoncé à cette rangée (le salon depuis cette date) rend ~100 px
    *  au budget : 72 px de tuiles, l'étiquette et la gouttière de 8 px, soit très exactement la
    *  deuxième rangée de commandes (64 + 10 px). Les modes à bloc central haut y retrouvent donc
-   *  leurs quatre places, cf. `combien`.
+   *  leurs quatre places, cf. `combien`. Sauf la carte média depuis le 2026-10-24 (264 px, cf.
+   *  `arrangementEcran` plus bas) : sans rangée « Ambiance », le salon y réduit sa synthèse et
+   *  garde deux commandes.
    *
    *  FACULTATIF, et « oui » quand il est absent : les deux autres pièces gardent leur rangée, et
    *  aucun appelant existant n'a une ligne à changer. Comme `blocDefaut`, il est repris tel quel
@@ -108,18 +113,16 @@ function chaleurActive(c: ContexteModes): boolean {
  *  tablettes était exactement ça — un générateur de dashboards Lovelace, mort le 2026-08-02.
  *
  *  `defaut` rend `true` : c'est le repli, et c'est pour ça que l'agencement exige sa présence. */
-export const CONDITIONS: Record<ModePrincipal, (c: ContexteModes) => boolean> = {
+export const CONDITIONS: Record<ModeConditionne, (c: ContexteModes) => boolean> = {
   alerte: (c) => c.alerte,
   // Priorité 2 par défaut, devant le minuteur : pendant une cuisson, l'écran doit pouvoir ramener
-  // à l'étape en cours. Le décompte du minuteur le plus urgent est repris dans le bloc
-  // (`rendreRecetteReduite`), donc rien n'est perdu ; la liste détaillée des trois minuteurs reste
-  // à un appui (tuile).
+  // à l'étape en cours. Le décompte du minuteur le plus urgent est repris dans la carte recette
+  // (`cards/recipe.ts`), donc rien n'est perdu ; la carte minuteur reste à un glissement.
   recette: (c) => c.recetteEnCours,
   // Priorité 3 par défaut, devant le ménage et le média : une cuisson a une échéance, une playlist
   // n'en a pas. Le mode ne dure que le temps du minuteur et rend la main de lui-même dès que les
   // trois helpers sont au repos.
   minuteur: (c) => c.minuteurEnCours,
-  menage: (c) => c.aspirateurEnMarche,
   cinema: (c) => c.ecranAllume,
   media: (c) => c.sourceJoue,
   // `aeration` n'est PAS une alerte et ne le redevient pas : `alertes.ts` a délibérément retiré la
@@ -128,18 +131,25 @@ export const CONDITIONS: Record<ModePrincipal, (c: ContexteModes) => boolean> = 
   // en couleur neutre, jamais le rouge d'erreur, et ne confisque rien.
   aeration: (c) => c.ouvrantOuvertDepuisMs > AERATION_MS && (c.chauffageEnMarche || c.ilPleut),
   // Le bloc par défaut du salon, à la place des six prochaines heures (demande du propriétaire,
-  // 2026-08-03) — plus haut que la normale (cf. `combien`), il garde donc son propre mode.
+  // 2026-08-03) — plus haut que la normale (cf. `combien`, `screen-budget.ts`), il garde donc son
+  // propre mode.
   // `'repas'`/`'agenda'`/absent partagent tous le même gabarit que l'ancien `previsions`
   // (`defaut`, tâche 14) : c'est `demarrage.ts` qui choisit ensuite leur contenu respectif.
   voiture: (c) => c.blocDefaut === 'voiture',
   defaut: () => true,
 };
 
-/** Le premier mode ACTIF dont la condition est vraie. L'ordre vient de l'agencement de l'écran
- *  (`agencement.ts`), plus d'une cascade de `if` — mais le défaut reproduit cette cascade à
- *  l'identique, et `tests/modes.test.ts` en garde la table de vérité. */
+/** The modes that still own the central block since the card stack (plan of 2026-10-24, task 6):
+ *  the alert, which stays outside the stack and takes the whole block, and the two default blocks
+ *  shown when the stack is empty. Every other mode became a card (`stack/collect.ts`); its
+ *  condition stays in `CONDITIONS` for the card that reads it (`cards/airing.ts`). */
+const MODES_DU_BLOC: readonly ModePrincipal[] = ['alerte', 'voiture', 'defaut'] satisfies ModeConditionne[];
+const duBloc = (m: ModePrincipal): m is ModeConditionne => MODES_DU_BLOC.includes(m);
+
+/** The first ACTIVE block mode whose condition holds, in the screen's declared order
+ *  (`agencement.ts`): `alerte`, `voiture` or `defaut`, never a mode that became a card. */
 export function modePrincipal(c: ContexteModes): ModePrincipal {
-  const actifs = c.modes ?? AGENCEMENT_DEFAUT.modes;
+  const actifs = (c.modes ?? AGENCEMENT_DEFAUT.modes).filter(duBloc);
   return actifs.find((m) => CONDITIONS[m](c)) ?? 'defaut';
 }
 
@@ -157,199 +167,22 @@ export function modulateursActifs(c: ContexteModes): Modulateur[] {
     .filter((m) => declares.includes(m) && CONDITIONS_MODULATEURS[m](c));
 }
 
-/** Ce que l'écran mesure pour `rangees` rangées de commandes, à mode, rangée d'ambiance et zones
- *  donnés. `.corps` est une COLONNE FLEX à gouttière fixe : son coût est la somme de ses enfants
- *  plus une gouttière entre chaque paire, plus son padding vertical, le bandeau venant au-dessus.
- *  UN SEUL enfant est toujours là, le bouton « Toute la maison » — il vit hors de l'ordre réglable
- *  (cf. `rendu/corps.ts`, où il est écrit après le `repeat` des zones et collé en bas par
- *  `margin-top: auto`). Les autres ne comptent que si `zones` les demande : le bloc central UN, la
- *  ligne de synthèse UN, la rangée « Ambiance » DEUX (son étiquette est un enfant à part entière),
- *  la grille de commandes UN.
+/** The arrangement of the screen: `arrangement` (`screen-budget.ts`) applied to the central
+ *  block's kind and to the screen data `boot/frame.ts` copied into the context. ONE derivation,
+ *  read by `ordreCommandes` below (how many controls) AND by `rendreCorps` (`rendu/corps.ts`:
+ *  Ambiance row drawn or not, synthèse reduced or not) — the grid and the column it sits in can
+ *  never be budgeted from two different answers.
  *
- *  2026-09-12, plan 2 : extraite de la clôture `cout` qui vivait dans `combien` — `verifierBudget`
- *  la réutilise sans dupliquer l'addition. Deux additions du même budget finiraient par diverger,
- *  et c'est précisément ce que `contrat/budget.json` existe pour empêcher. Ne recapture pas `bloc`
- *  d'un appelant : elle le recalcule depuis `mode`, puisqu'elle n'a plus de fermeture commune avec
- *  `combien` pour le lui prêter.
- *
- *  Relecture finale du plan 2 (I4) : `zones` est arrivé ici parce que cette fonction facturait les
- *  quatre zones EN DUR — elle partait de `enfants = 3` et ne recevait jamais la composition de
- *  l'écran. Le défaut (`AGENCEMENT_DEFAUT.zones`) les contient toutes les quatre, donc l'addition
- *  redevient TERME POUR TERME celle d'avant dès qu'on ne passe rien : c'est ce qui rend la
- *  correction vérifiable par une table de vérité gelée qu'on n'a pas eu à retoucher
- *  (`tests/budget.test.ts`). */
-function coutEcran(mode: ModePrincipal, rangeeAmbiance: boolean, rangees: number,
-                  zones: Zone[] = AGENCEMENT_DEFAUT.zones): number {
-  const h = BUDGET.hauteurs;
-  // Troisième branche depuis 2026-09-12 (plan 2, tâche 5) : `minuteur` payait `blocDefaut`
-  // jusqu'ici, un chiffre qu'aucun `.mode-bloc` de minuteur n'a jamais mesuré — le court-circuit
-  // de `combien` rendait ce choix sans conséquence. `modesABlocMinuteur` (contrat, un seul mode
-  // aujourd'hui) suit le même patron que `modesABlocHaut` juste en dessous.
-  const bloc = (BUDGET.modesABlocMinuteur as string[]).includes(mode) ? h.blocMinuteur
-    : (BUDGET.modesABlocHaut as string[]).includes(mode) ? h.blocHaut : h.blocDefaut;
-  // « Toute la maison » est HORS de l'ordre réglable (cf. `rendu/corps.ts`, où elle est écrite
-  // après le `repeat` des zones, collée en bas par `margin-top: auto`) : toujours là, toujours
-  // facturée. Les quatre autres ne coûtent que si l'agencement les demande — c'est la correction
-  // de la relecture finale du plan 2 (I4). Avec les quatre zones, l'addition redevient TERME POUR
-  // TERME celle d'avant cette correction, ce que la table de vérité gelée de `tests/budget.test.ts`
-  // vérifie sans avoir été retouchée.
-  let enfants = 1;
-  let somme = h.touteLaMaison;
-  if (zones.includes('blocCentral')) {
-    enfants += 1;
-    somme += bloc;
-  }
-  if (zones.includes('synthese')) {
-    enfants += 1;
-    somme += h.synthese;
-  }
-  if (rangeeAmbiance && zones.includes('ambiances')) {
-    // L'étiquette « Ambiance » est un enfant à part entière de la colonne flex, pas un titre
-    // dans le groupe : deux enfants, donc deux gouttières.
-    enfants += 2;
-    somme += h.etiquetteAmbiance + h.rangeeAmbiance;
-  }
-  if (rangees > 0) {
-    enfants += 1;
-    // Les rangées vivent dans UNE grille : leur gouttière est celle de la grille (10 px), pas
-    // celle de la colonne (8 px) — et il n'y en a pas après la dernière.
-    somme += h.rangeeCommandes * rangees + h.gouttiereCommandes * (rangees - 1);
-  }
-  return h.bandeau + h.paddingCorps + somme + h.gouttiere * (enfants - 1);
-}
-
-/** Combien de commandes l'écran montre. NE LÈVE JAMAIS : un budget intenable rend 0, et l'écran
- *  affiche alors ses autres zones sans rangée de commandes — exactement ce que le mode `minuteur`
- *  fait déjà légitimement (630 px pour sa seule liste, aucune place pour une commande).
- *
- *  2026-09-12, plan 2 : cette fonction LEVAIT `BudgetIntenable` jusqu'ici. Or c'est le moteur de
- *  rendu qui l'appelle, via `ordreCommandes` — un écran mal configuré aurait fait un écran blanc,
- *  ce que ce projet s'interdit au même titre que le bouton mort. Le verdict déménage dans
- *  `verifierBudget`, que le rendu n'appelle jamais et que le formulaire de l'intégration (plan 3)
- *  appellera. Le rendu dégrade, la saisie refuse.
- *
- *  ---- CE QUI A CONDUIT À CE CALCUL, et pourquoi il est mesuré et non estimé. Ce bloc vivait
- *  au-dessus de `coutEcran`, dont la vraie docstring commençait à la ligne suivante : deux
- *  commentaires consécutifs, dont seul le second s'attachait. Il décrit `combien`, il vit donc
- *  avec `combien`, et dans le MÊME commentaire (relecture finale du plan 2, M9).
- *
- *  La carte média est deux fois plus haute
- *  que le bloc `defaut` qu'elle remplace : la place vient de la 3e/4e commande, jamais de la rangée
- *  « Ambiance » (pendant un film, changer d'ambiance lumineuse reste le besoin courant). Jamais de
- *  rangée coupée en deux : c'est toute la rangée ou rien, sinon la grille se déséquilibre.
- *  Ces nombres n'ont PAS bougé avec l'épinglage de la porte (2026-08-04) : `epingler` réserve une
- *  des places comptées ici, il n'en ajoute jamais une — le budget de hauteur de chaque mode est
- *  strictement le même qu'avant.
- *
- *  Tâche 10 bis, chiffres MESURÉS (tâche 10) et non plus estimés : le réglage du minuteur est
- *  devenu une sous-vue plein écran (arbitrage du propriétaire, 2026-08-03), donc `minuteur` ne
- *  désigne plus ici que la LISTE des minuteurs en cours — mesurée à 630 px, 45 px au-delà du
- *  budget de 585 px. Trois lignes de 62 px ne laissent la place à AUCUNE commande : pendant une
- *  cuisson, l'écran sert au minuteur, et les commandes restent à un appui dans « Toute la
- *  maison ». `voiture`, mesuré à 648 px (−63 px), rejoint `media`/`cinema` à deux commandes,
- *  comme tout bloc central plus haut que le bloc `defaut` qu'il remplace. Tâche 14 : `repas`/
- *  `agenda` (mode `defaut` en cuisine/bureau) reprennent le même gabarit `.mode-bloc` que
- *  `menage`/`aeration` — déjà mesurés à quatre commandes — donc `defaut` reste dans la branche
- *  par défaut de `coutEcran` ci-dessus, comme `previsions` avant lui.
- *
- *  2026-09-12 : la règle et ses chiffres vivent désormais dans `contrat/budget.json`, lu aussi
- *  par l'intégration Home Assistant (plan 3) — elle doit pouvoir dire « cet écran déborde » au
- *  moment de la saisie, ce qu'elle ne peut pas faire en relisant des `if` TypeScript. Le
- *  RÉSULTAT est strictement inchangé : `tests/budget.test.ts` porte la table de vérité d'avant
- *  et la vérifie à chaque commit.
- *
- *  2026-09-12, second temps — CECI N'EST PLUS UNE TABLE, C'EST UN CALCUL. `Ecran.hauteurUtile`
- *  existe depuis la tâche 1, et une table calibrée pour 585 px ne sait pas l'honorer : elle rend
- *  le même 0/2/4 à 585 px comme à 900. Les hauteurs par zone n'avaient JAMAIS été mesurées — les
- *  commentaires ci-dessus ne donnent que des totaux d'écran (630 px, 648 px). Elles le sont
- *  maintenant, dans un vrai navigateur, au viewport de référence, par
- *  `app/outils/mesurer-hauteurs.mjs` (attribut `data-zone`, cf. `rendu/corps.ts`) : onze modes,
- *  trois écrans, et pour chaque zone le PIRE CAS retenu. Elles vivent sous `hauteurs` dans
- *  `contrat/budget.json`.
- *
- *  `combien` additionne donc la colonne `.corps` comme le moteur de rendu l'additionne — les
- *  enfants, la gouttière entre chacun, le padding, le bandeau au-dessus — et garde la plus grande
- *  composition qui tient. Le modèle a été confronté à la mesure avant d'être écrit : pour chacun
- *  des onze modes relevés, le reste qu'il prédit est EXACTEMENT le reste mesuré à l'écran (11,1 px
- *  en cuisine et au bureau, 108,1 px en mode ménage, 34,1 px en mode voiture...). Et il reproduit
- *  la table historique sans y toucher, ligne par ligne, avec 3,1 px de marge sur son cas le plus
- *  serré — c'était la condition d'acceptation de la tâche, pas un résultat espéré : un modèle qui
- *  ne l'aurait pas reproduite aurait été ANNULÉ plutôt qu'ajusté (on ne truque pas une mesure
- *  pour faire passer un test).
- *
- *  À NE PAS CONFONDRE avec la clé `mesures` du même fichier, qui reste le relevé de 2026-08-29 et
- *  compte le coût d'une zone GOUTTIÈRE COMPRISE (« rangeeCommandes : 74 px = 64 + 10 »). Les
- *  `hauteurs` lues ici sont des coûts NETS, les gouttières étant ajoutées par `coutEcran` ci-dessus
- *  — sans quoi elles seraient comptées deux fois. Les deux relevés s'accordent, ce qui est déjà
- *  une vérification : 64 + 10 pour une rangée de commandes, 9 + 72 + 2 × 8 = 97 px pour la rangée
- *  « Ambiance » complète, contre les ~100 px estimés en août.
- */
-export function combien(
-  mode: ModePrincipal,
-  rangeeAmbiance = true,
-  hauteurUtile: number = BUDGET.hauteurUtileParDefaut,
-  zones: Zone[] = AGENCEMENT_DEFAUT.zones,
-): number {
-  // Relecture finale du plan 2 (I4) : un écran qui n'affiche pas la zone `commandes` n'affiche
-  // AUCUNE commande — ce n'est pas une question de budget, c'est une question de composition, et
-  // `rendu/corps.ts` ne rendra de toute façon jamais le conteneur. Sans cette garde, `combien`
-  // rendrait 2 ou 4 pour un écran qui n'a nulle part où les mettre, et `ordreCommandes` couperait
-  // une liste que personne n'affiche. Le schéma exige aujourd'hui `commandes` dans `zones`
-  // (`contains`, `contrat/ecran.schema.json`) — cette garde est ce qui rend `combien` honnête si
-  // la donnée entre quand même par une autre porte, exactement comme le repli par champ de
-  // `rendu/corps.ts`.
-  if (!zones.includes('commandes')) return 0;
-  // No short-circuit for `minuteur` since 2026-09-12 (plan 2, task 5): `coutEcran` already makes
-  // it pay `blocMinuteur` (215 px, third branch above), so the mode goes through the same loop as
-  // the eight others. At 585 px with an ambiance row it still gives 0 — but BECAUSE the
-  // computation says so (567 px used, 18 px left, less than the 64 px of a row), not because an
-  // exception decided it without computing anything.
-  // Le plafond de DEUX rangées n'est pas un chiffre de plus : c'est ce que `commandesParDefaut`
-  // (4 places) et `tuilesParRangee` (2 colonnes) disent déjà. Une troisième rangée n'existe dans
-  // aucun écran de ce projet, et l'inventer ici sur un grand écran ferait rendre à `combien` un
-  // nombre que la grille n'a jamais rendu.
-  const rangeesMax = Math.floor(BUDGET.commandesParDefaut / BUDGET.tuilesParRangee);
-  for (let rangees = rangeesMax; rangees >= 1; rangees--) {
-    if (coutEcran(mode, rangeeAmbiance, rangees, zones) <= hauteurUtile) {
-      return rangees * BUDGET.tuilesParRangee;
-    }
-  }
-  // Jamais de rangée coupée en deux (cf. plus haut) : sous une rangée, il ne reste que zéro — que
-  // le budget tienne ou non. Ne lève plus depuis 2026-09-12 (plan 2) : cf. le docstring ci-dessus.
-  return 0;
-}
-
-/** By how many pixels this composition overflows; 0 if it fits. Written for the form of the
- *  Home Assistant integration (plan 3), which must be able to say "this screen overflows by
- *  45 px" WHILE IT IS BEING FILLED IN — not in front of the tablet.
- *
- *  EVERY MODE IS BILLED since 2026-09-12 (plan 2, task 5), `minuteur` included: it lives in
- *  `modesABlocMinuteur` and `coutEcran` bills its real `blocMinuteur` (215 px) INSTEAD OF
- *  `blocDefaut` (84 px). Instead of, never on top of: choosing the central block is a
- *  three-branch TERNARY, a screen has a single central block. (The final review of plan 2 found
- *  the word "plus" here, which announced a 290 px block — 84 px of phantom debt in the very model
- *  on which plan 3 says "this screen overflows", and which the next sentence already
- *  contradicted. It was the SECOND time this docstring lied: round 1 of task 4 had already
- *  rewritten it for a wrong example.)
- *
- *  The two values, recomputed from `contrat/budget.json`: `verifierBudget('minuteur', true, 585)`
- *  gives 0 — rightly, this screen does not overflow, 121 + 24 + (62 + 215 + 32 + 9 + 72) + 8 x 4
- *  = 567 px used out of 585 — and `verifierBudget('minuteur', true, 500)` gives 67, the real
- *  overflow. That was the debt `contrat/budget.json` named under `_blocMinuteur`; it is closed.
- *
- *  `zones` is OPTIONAL and defaults to the four zones of the default layout (final review of
- *  plan 2, I4): a zone the layout does not show does not cost its height, otherwise this function
- *  would refuse a tenable entry by announcing a phantom overflow (up to 223 px for a screen
- *  without a central block in timer mode). It always counts ZERO rows of commands: that is the
- *  smallest composition the screen can render, hence the question "does it fit, even empty?".
- *
- *  Rendering never calls it: that is the whole difference with the former version, where the
- *  verdict (the former `BudgetIntenable`) and the computation lived in the same function,
- *  `combien`. */
-export function verifierBudget(mode: ModePrincipal, rangeeAmbiance: boolean,
-                               hauteurUtile: number,
-                               zones: Zone[] = AGENCEMENT_DEFAUT.zones): number {
-  return Math.max(0, coutEcran(mode, rangeeAmbiance, 0, zones) - hauteurUtile);
+ *  Since the card stack (2026-10-24, task 6) the block kind is no longer a mode's: `stackHead` is
+ *  the type of the stack's HEAD card, `null` when the stack is empty or not shown (alert,
+ *  offline). Any card climbs the ladder as `carte` (the owner's order of 2026-10-23: the synthèse
+ *  is reduced first, then the Ambiance row goes, the controls stay — the budget decides, never a
+ *  list of rooms). An empty stack gives back the screen's default block: the car's tall one when
+ *  `modePrincipal` says `voiture` (never under an alert, a short block), the small one otherwise.
+ *  Still true: never a row of controls cut in half — the whole row or nothing. */
+export function arrangementEcran(c: ContexteModes, stackHead: CardType | null): Arrangement {
+  const bloc = stackHead !== null ? 'carte' : modePrincipal(c) === 'voiture' ? 'haut' : 'defaut';
+  return arrangement(bloc, c.rangeeAmbiance, c.hauteurUtile, c.zones);
 }
 
 /** Remonte en tête les commandes dont le libellé est cité, dans l'ordre cité, en gardant les
@@ -369,21 +202,26 @@ function remonter(commandes: Bouton[], libelles: string[]): Bouton[] {
  *  celle qui répond au besoin du moment (l'Ambilight pendant un film, les Lumières pendant la
  *  musique), et l'épinglée coûte toujours la même chose — la dernière tuile, jamais une rangée de
  *  plus. La règle est donc une SOUSTRACTION, pas un ajout : le budget de hauteur de chaque mode
- *  (585 px, cf. `combien`) est strictement inchangé, y compris `minuteur` à zéro commande, où il
+ *  (585 px, cf. `combien`, `screen-budget.ts`) est strictement inchangé, y compris `minuteur` à
+ *  zéro commande, où il
  *  n'y a aucune place à réserver et où rien n'apparaît.
  *
  *  Garde-fou, même que `remonter` : une commande absente du tableau reçu n'est jamais inventée
  *  (serrure muette → `estUtilisable` faux → filtrée en amont par `rendu/corps.ts`, et la coupe
  *  reste pleine avec les commandes suivantes). Les épingles, elles, sont bornées à `n` : sur un
- *  mode à deux places, deux épingles prennent les deux — c'est le cas limite que le salon ne
- *  rencontre plus (il a quatre places dans tous ses modes) mais qui reste défini plutôt que
- *  laissé au hasard d'un `slice` négatif. */
+ *  mode à deux places, deux épingles prennent les deux. Le salon y est depuis le 2026-10-24 : la
+ *  carte média ne lui laisse que deux places en `media`/`cinema`, et Porte et Rideau les prennent
+ *  toutes les deux (jamais un `slice` négatif). */
 function epingler(ordre: Bouton[], n: number): Bouton[] {
   const coupe = ordre.slice(0, n);
   // Plus d'une épingle depuis le 2026-08-29 (le salon en porte deux : Porte et Rideau). Bornées à
   // `n` : deux épingles pour deux places les prennent toutes les deux, mais trois n'en inventent
   // pas une troisième.
-  const manquantes = ordre.filter((b) => b.epingle && !coupe.includes(b)).slice(0, n);
+  // Bounded by the places the pins already inside the cut leave: two pins entering a cut of one
+  // place that already holds a third would otherwise draw more tiles than there are places
+  // (2026-11-30: kitchen, Hotte and Rideau pinned, one place left beside the timer tile).
+  const dedans = coupe.filter((b) => b.epingle).length;
+  const manquantes = ordre.filter((b) => b.epingle && !coupe.includes(b)).slice(0, Math.max(0, n - dedans));
   if (n === 0 || manquantes.length === 0) return coupe;
   // Ce sont les DERNIÈRES commandes NON épinglées de la coupe qui cèdent, jamais une épinglée déjà
   // dedans : une première version retirait la fin de la coupe sans regarder, et éjectait la Porte
@@ -406,7 +244,8 @@ function places(coupe: Bouton[]): number {
  *  one `epingler` gives whose places still fit in `n` — the pins keep their guarantee, and it is
  *  the last unpinned tiles that give way to a tall one. On a single row there is nothing to span:
  *  the tile loses its `haute` and renders at normal height, one place like any other — a tall tile
- *  never creates a row, the height budget of every mode (`combien`) is unchanged. */
+ *  never creates a row, the height budget of every mode (`combien`, `screen-budget.ts`) is
+ *  unchanged. */
 function couper(ordre: Bouton[], n: number): Bouton[] {
   if (n < 2 * BUDGET.tuilesParRangee) {
     return epingler(ordre, n).map((b) => {
@@ -422,8 +261,13 @@ function couper(ordre: Bouton[], n: number): Bouton[] {
   return [];
 }
 
-export function ordreCommandes(commandes: Bouton[], c: ContexteModes): Bouton[] {
-  const mode = modePrincipal(c);
+/** The controls of the grid, promoted and cut. The promotions follow the stack's HEAD card
+ *  (`stackHead`), never the displayed one: swiping never reorders the controls under the finger
+ *  (spec 2026-10-24, "Budget"). `reservees`: places of the grid already taken by something that is
+ *  not a control (the timer tile when the Ambiance row is dropped, `rendu/corps.ts`). */
+export function ordreCommandes(
+  commandes: Bouton[], c: ContexteModes, stackHead: CardType | null, reservees = 0,
+): Bouton[] {
   const chaleur = chaleurActive(c);
   let ordre = commandes;
   // « Ambilight » AVANT « Lumières » depuis l'épinglage de la porte (2026-08-04) : les deux places
@@ -431,8 +275,8 @@ export function ordreCommandes(commandes: Bouton[], c: ContexteModes): Bouton[] 
   // des deux cède — la dernière — et le propriétaire a tranché pour les Lumières, le réglage
   // qu'on cherche pendant un film étant l'Ambilight. « Lumières » reste cité : sans lui, une
   // serrure muette laisserait la seconde place au Chauffage plutôt qu'aux lumières du salon.
-  if (mode === 'cinema') ordre = remonter(commandes, ['Ambilight', 'Lumières']);
-  else if (mode === 'media') ordre = remonter(commandes, ['Lumières', 'Chauffage']);
+  if (stackHead === 'cinema') ordre = remonter(commandes, ['Ambilight', 'Lumières']);
+  else if (stackHead === 'media') ordre = remonter(commandes, ['Lumières', 'Chauffage']);
   // La chaleur prime sur la serrure : une fournaise derrière la baie vitrée est plus urgente
   // qu'une porte déverrouillée pendant que quelqu'un est à la maison. La porte n'y perd rien —
   // depuis l'épinglage (2026-08-04), `epingler` la garde dans la coupe quel que soit l'ordre
@@ -449,5 +293,27 @@ export function ordreCommandes(commandes: Bouton[], c: ContexteModes): Bouton[] 
   else if (c.serrureDeverrouillee) ordre = remonter(commandes, ['Porte']);
   // `Ambilight` n'a rien à faire sur l'accueil courant : déclaré au salon pour le mode cinéma
   // seulement, il ne remonte dans aucun autre ordre et se fait donc écarter par la coupe.
-  return couper(ordre, combien(mode, c.rangeeAmbiance, c.hauteurUtile, c.zones));
+  return couper(ordre, placesCommandes(ordre, arrangementEcran(c, stackHead).commandes, reservees));
+}
+
+/** Tiles of a compact row: the width the Ambiance row already splits in three or four, the label
+ *  under the icon (`.commandes.compacte`, `styles/base.css`). */
+export const TUILES_RANGEE_COMPACTE = 3;
+
+/** The places left to controls. A single row whose pinned controls and reserved tiles do not fit
+ *  in it becomes a compact row of `TUILES_RANGEE_COMPACTE` tiles, same height, so the pins keep
+ *  their guarantee without a row of more (2026-11-30, the owner: in the kitchen under a card, the
+ *  timer tile, Hotte and Rideau side by side). Two rows or more never compact: they already hold
+ *  four places. */
+function placesCommandes(ordre: Bouton[], places: number, reservees: number): number {
+  const libres = Math.max(0, places - reservees);
+  const epingles = ordre.filter((b) => b.epingle).length;
+  const compacte = places === BUDGET.tuilesParRangee && epingles > libres;
+  return compacte ? Math.max(0, TUILES_RANGEE_COMPACTE - reservees) : libres;
+}
+
+/** Whether the grid renders as a compact row: more tiles than its arrangement's places, which only
+ *  `placesCommandes` can give. */
+export function rangeeCompacte(tuiles: number, places: number): boolean {
+  return places === BUDGET.tuilesParRangee && tuiles > places;
 }

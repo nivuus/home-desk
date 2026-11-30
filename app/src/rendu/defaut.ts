@@ -5,11 +5,11 @@
  *  choisies par `demarrage.ts`, exactement comme `rendreVoiture` (`rendu/voiture.ts`) qu'elles
  *  rejoignent au même emplacement (le bloc central du mode `defaut`, `modes.ts`).
  *
- *  Même gabarit que `rendu/modes.ts` (ménage, aération) : `.mode-bloc`/`.mode-texte`/`.t`/`.v`,
- *  couleur neutre — ni l'un ni l'autre n'est une alerte. Aucun `.mode-action` : ni le repas ni le
- *  rendez-vous ne proposent de geste, contrairement au ménage (« Ranger »).
+ *  Même gabarit qu'avaient les blocs ménage et aération (the former `rendu/modes.ts`, stack cards
+ *  since card-stack task 6) : `.mode-bloc`/`.mode-texte`/`.t`/`.v`, couleur neutre — ni l'un ni
+ *  l'autre n'est une alerte. Ni le repas ni le rendez-vous ne proposent de geste.
  *
- *  `.v` seul, ailleurs dans `rendu/modes.ts`, tient sur une ligne (nowrap + ellipse) : son
+ *  `.v` seul, dans l'ancien `rendu/modes.ts`, tenait sur une ligne (nowrap + ellipse) : son
  *  vocabulaire est FIXE et court (« Ménage », « Ouvert »). Ici, le nom du plat et le résumé du
  *  rendez-vous viennent d'une source EXTERNE (`home_stock`, calendrier) dont la longueur n'est pas
  *  maîtrisée par ce projet — `.v.deux-lignes` (`base.css`, même mécanisme que `.media
@@ -28,6 +28,7 @@ import { estCeJour, heureCourte, type Evenement } from '../agenda';
 import { formaterRestant } from '../minuteur';
 import type { NextMeal } from '../garde-manger';
 import { icone } from './icones';
+import { S } from '../cards/strings';
 
 /** Cuisine : le repas SUIVANT, lu dans les attributs de `sensor.home_stock_next_meal`
  *  (`nextMeal`, `src/garde-manger.ts`). `.t` porte l'étiquette du créneau, `.v` le plat sur
@@ -44,11 +45,14 @@ import { icone } from './icones';
  *  étant portée par la tuile « Recette » de la grille. Une NOTE (« Reste quinoa + légumes ») ou un
  *  simple produit n'a pas de recette : le bloc l'affiche mais reste inerte — un bloc qui répond au
  *  contact sans rien ouvrir serait le bouton mort que ce projet traque partout. */
+/** The motion state of each default block below is what it shows: the engine swaps the block
+ *  when it changes (`mouvement/swap.ts`), where its text used to change at once. */
 export function renderNextMeal(r: NextMeal | undefined): TemplateResult | undefined {
   if (!r || r.plat.trim() === '') return undefined;
   const ouvrable = r.recetteId !== null;
   return html`
     <div class="mode-bloc" data-zone="blocCentral" data-mvt="bloc:repas"
+         data-mvt-etat=${`${r.etiquette}|${r.plat}`}
          @pointerdown=${ouvrable ? () => { location.hash = '#recette'; } : null}>
       ${icone('repas')}
       <div class="mode-texte">
@@ -58,27 +62,13 @@ export function renderNextMeal(r: NextMeal | undefined): TemplateResult | undefi
     </div>`;
 }
 
-/** La recette RÉDUITE : le point de reprise pendant la cuisson (mode `recette`, `modes.ts`). Même
- *  gabarit `.mode-bloc` que tous les autres blocs centraux — c'est ce qui garantit que le budget de
- *  hauteur ne bouge pas quand ce mode prend la place du mode `minuteur`.
- *
- *  Le décompte du minuteur le plus urgent vit dans `.t`, à côté de l'étape, JAMAIS sur une ligne à
- *  lui : une ligne de plus ferait grandir le bloc, donc coûterait une commande de la grille
- *  (`combien`, `modes.ts`). Aucun doublon avec la tuile « Minuteur », qui n'affiche que son libellé
- *  (`tuileMinuteur`, `rendu/minuteur.ts`). */
-export function rendreRecetteReduite(
-  v: { etape: number; total: number; plat: string; restantS?: number },
-): TemplateResult {
-  const decompte = v.restantS === undefined ? '' : ` · ${formaterRestant(v.restantS)}`;
-  return html`
-    <div class="mode-bloc" data-zone="blocCentral" data-mvt="bloc:recette"
-         @pointerdown=${() => { location.hash = '#recette'; }}>
-      ${icone('book')}
-      <div class="mode-texte">
-        <div class="t">Étape ${v.etape}/${v.total}${decompte}</div>
-        <div class="v deux-lignes">${v.plat}</div>
-      </div>
-    </div>`;
+/** The step line of the collapsed recipe, `Étape 2/4 · 05:00`: the countdown of the most urgent
+ *  RUNNING timer sits next to the step, never on a line of its own. The collapsed recipe is the
+ *  recipe card since card-stack task 6 (`cards/recipe.ts`), which draws this line. */
+export type EtapeRecette = { etape: number; total: number; restantS?: number };
+export function ligneEtape(v: EtapeRecette): string {
+  const decompte = v.restantS === undefined ? '' : `${S.separator}${formaterRestant(v.restantS)}`;
+  return `${S.step(v.etape, v.total)}${decompte}`;
 }
 
 /** Bureau : le prochain rendez-vous du jour, parmi les mêmes calendriers que la pastille du
@@ -126,7 +116,7 @@ export const ENTITE_ENTRETIEN = 'todo.maintenance';
  *
  *  Libellés joints par « · » et bornés à 2 lignes (`.v.deux-lignes`), comme les blocs ci-dessus — jamais
  *  empilés sur des lignes supplémentaires, qui feraient grandir le bloc sans plafond avec le
- *  nombre de tâches (et coûteraient une commande de la grille, cf. `combien`, `modes.ts`). C'est
+ *  nombre de tâches (et coûteraient une commande de la grille, cf. `combien`, `screen-budget.ts`). C'est
  *  la SEULE façon de garantir que ce repli tienne exactement la même hauteur que les deux blocs
  *  qu'il remplace, quel que soit le contenu de la liste.
  *
@@ -144,7 +134,8 @@ export function rendreEntretien(items: { uid: string; texte: string }[]): Templa
   const nommees = items.filter((i) => i.texte.trim() !== '');
   if (nommees.length === 0) return undefined;
   return html`
-    <div class="mode-bloc" data-zone="blocCentral" data-mvt="bloc:entretien">${icone('entretien')}
+    <div class="mode-bloc" data-zone="blocCentral" data-mvt="bloc:entretien"
+         data-mvt-etat=${nommees.map((i) => i.texte).join('|')}>${icone('entretien')}
       <div class="mode-texte">
         <div class="t">Entretien — ${nommees.length} tâche${nommees.length > 1 ? 's' : ''}</div>
         <div class="v deux-lignes">${nommees.map((i) => i.texte).join(' · ')}</div>
@@ -161,7 +152,8 @@ export function rendreProchainRdv(evenements: Evenement[], maintenant: Date): Te
     .sort((a, b) => a.quand - b.quand)[0];
   if (!prochain) return undefined;
   return html`
-    <div class="mode-bloc" data-zone="blocCentral" data-mvt="bloc:agenda">${icone('agenda')}
+    <div class="mode-bloc" data-zone="blocCentral" data-mvt="bloc:agenda"
+         data-mvt-etat=${`${prochain.e.debut}|${prochain.e.resume}`}>${icone('agenda')}
       <div class="mode-texte">
         <div class="t">Rendez-vous</div>
         <div class="v deux-lignes">${heureCourte(prochain.e.debut)} — ${prochain.e.resume}</div>

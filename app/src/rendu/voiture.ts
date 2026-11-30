@@ -3,20 +3,22 @@
  *
  *  Il remplace les six prochaines heures (demande du propriétaire, 2026-08-03). Aucune décision
  *  ici : le rendu lit l'état et appelle une action branchée par `demarrage.ts`, comme
- *  `rendu/minuteur.ts` et `rendu/modes.ts`.
+ *  `rendu/minuteur.ts`.
  *
  *  `enVol` est le retour optimiste. Il existe parce que cette voiture répond avec une à trois
  *  minutes de retard (cloud Stellantis) : sans lui, le bouton paraît mort et on rappuie trois
  *  fois — ce qui, sur un préconditionnement, enchaîne des commandes contradictoires. */
 import { html, nothing, type TemplateResult } from 'lit';
 import type { Etat } from '../etat';
-import type { Voiture } from '../ecran';
+import type { Voiture } from '../screen-types';
 import { icone } from './icones';
 
 export type EnVolClim = 'demarrage' | 'arret' | null;
 
 let actions = { clim(_start: boolean) {} };
 export function brancherVoiture(a: typeof actions) { actions = a; }
+/** The wired actions, read at press time (`cards/car.ts`). */
+export const actionsVoiture = (): typeof actions => actions;
 
 /** Un nombre publié par la voiture, ou `null`. Jamais une valeur inventée : une donnée absente
  *  disparaît de l'écran plutôt que de s'afficher à zéro — un « 0 % » faux sur une voiture
@@ -52,8 +54,12 @@ export function rendreVoiture(etat: Etat, v: Voiture, enVol: EnVolClim): Templat
   const libelleBouton = enVol === 'demarrage' ? 'Démarrage…'
     : enVol === 'arret' ? 'Arrêt…'
     : marche ? 'Arrêter la clim' : 'Lancer la clim';
+  // Everything the block shows, as its motion state: the engine swaps the block when it changes.
+  // Without it the charge, the range and the label changed at once under a stable key.
+  const shown = [niveau === null ? '' : Math.round(niveau), autonomie === null ? '' : Math.round(autonomie),
+    libelleEtat(etat, v), libelleBouton, enVol ?? ''].join('|');
   return html`
-    <div class="voiture" data-zone="blocCentral" data-mvt="bloc:voiture">
+    <div class="voiture" data-zone="blocCentral" data-mvt="bloc:voiture" data-mvt-etat=${shown}>
       <div class="vt-chiffres">
         ${niveau !== null
           ? html`<span class="vt-niveau" data-mvt="detail:vt-niveau">${Math.round(niveau)} %</span>`

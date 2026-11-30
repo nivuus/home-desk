@@ -1,4 +1,4 @@
-"""The transport: four websocket commands, and nothing else.
+"""The transport: seven websocket commands, and nothing else.
 
 This module is what finally lets a tablet receive its configuration --
 tasks 1 to 7 only delivered the INPUT side (the integration, its sections,
@@ -46,7 +46,19 @@ message `{url, type, duree, fond}` each time `home_desk.jouer_animation`
 names that screen (see `animations.py`). Same door and same bookkeeping as
 `home_desk/abonner`, fed by a dispatcher signal rather than a bus event.
 
-All four commands are registered by `__init__.async_setup_entry`; the
+`home_desk/maison` -> {"sources": [...], "appareils": [...]}: the media
+sources and the appliances shared by the whole house (the house subentry,
+`maison.py`), validated on read by `schema.validate_house` like a screen;
+both lists empty when no house subentry exists (a house without shared sources is a normal state, not an
+error); `ERROR_SCREEN_CORRUPT` when the stored list no longer honours the
+contract. Open to non-admin users, like every command here.
+
+`home_desk/plus_tard` { "cle": "aspirateur:vacuum.x" } hides that card on
+every tablet for two hours, and `home_desk/plus_tard/abonner` is the
+subscription to the active set (`plus_tard.py`). House-wide, so neither
+takes a screen name.
+
+All seven commands are registered by `__init__.async_setup_entry`; the
 `EVENEMENT_CHANGEMENT` event is fired by an ENTRY UPDATE LISTENER, not by
 a call from this module -- see `__init__.py`.
 """
@@ -59,8 +71,9 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util import dt as dt_util
 
-from . import schema
+from . import garde_ecran, plus_tard, schema
 from .const import (
     DOMAIN,
     ERROR_SCREEN_CORRUPT,
@@ -68,11 +81,15 @@ from .const import (
     ERROR_VERSION_UNKNOWN,
     EVENEMENT_CHANGEMENT,
     SIGNAL_ANIMATION,
+    SUBENTRY_HOUSE,
     VERSION_CONFIG,
     WS_ABONNER,
     WS_ANIMATIONS,
     WS_ECRAN,
     WS_ECRANS,
+    WS_MAISON,
+    WS_PLUS_TARD,
+    WS_PLUS_TARD_ABONNER,
 )
 
 
@@ -115,10 +132,14 @@ def _subentries(hass: HomeAssistant) -> list[Any]:
     `IndexError` crashed the command there (`unknown_error` on the client
     side, full traceback on the server side) exactly in the case the
     SECOND degradation (spec) must cover."""
+    entree = _entree(hass)
+    return [] if entree is None else garde_ecran.screen_subentries(entree)
+
+
+def _entree(hass: HomeAssistant) -> Any | None:
+    """The single "Tablettes murales" entry, or None once removed."""
     entrees = hass.config_entries.async_entries(DOMAIN)
-    if not entrees:
-        return []
-    return list(entrees[0].subentries.values())
+    return entrees[0] if entrees else None
 
 
 def trouver_ecran(hass: HomeAssistant, nom: str) -> Any | None:
@@ -287,3 +308,63 @@ def ws_animations(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(
         hass, SIGNAL_ANIMATION, _relayer)
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_MAISON})
+@callback
+def ws_maison(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """`home_desk/maison`: the shared house sources and appliances,
+    validated on read."""
+    entree = _entree(hass)
+    maison = None if entree is None else next(
+        (s for s in entree.subentries.values() if s.subentry_type == SUBENTRY_HOUSE), None)
+    if maison is None:
+        connection.send_result(msg["id"], {"sources": [], "appareils": []})
+        return
+    try:
+        valide = schema.validate_house(dict(maison.data))
+    except vol.Invalid as err:
+        connection.send_error(
+            msg["id"],
+            ERROR_SCREEN_CORRUPT,
+            f"the stored house subentry no longer honours the contract "
+            f"({err}) -- fix it from Settings > Devices & services > the "
+            "home_desk integration, or restore an earlier backup",
+        )
+        return
+    connection.send_result(msg["id"], {"sources": valide["sources"], "appareils": valide["appareils"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_PLUS_TARD,
+        vol.Required("cle"): plus_tard.valid_key,
+    }
+)
+@callback
+def ws_plus_tard(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """`home_desk/plus_tard`: hides the card `cle` on every tablet. The
+    subscribers hear the new set before this answer. Served while the entry
+    is unloaded too: the set is house-wide (`plus_tard.py`)."""
+    plus_tard.get(hass).snooze(msg["cle"], dt_util.utcnow())
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_PLUS_TARD_ABONNER})
+@callback
+def ws_plus_tard_abonner(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict,
+) -> None:
+    """`home_desk/plus_tard/abonner`: the active set, now and on every
+    change or expiry. Stored in `connection.subscriptions`, so
+    `unsubscribe_events` and the closing of the socket both remove it.
+    Served while the entry is unloaded too, like `home_desk/plus_tard`."""
+    snoozes = plus_tard.get(hass)
+
+    @callback
+    def _relay(active: dict[str, str]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], active))
+
+    connection.subscriptions[msg["id"]] = snoozes.subscribe(_relay)
+    connection.send_result(msg["id"])
+    _relay(snoozes.active(dt_util.utcnow()))

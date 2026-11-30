@@ -230,7 +230,8 @@ describe('le chemin dérivé de l’AST retrouve le chemin écrit', () => {
   // de `cheminAttendu` explique pourquoi une règle mécanique qui ne descend jamais dans un
   // tableau ne peut PAS deviner ce choix -- c'est exactement le cas que le coordinateur a nommé :
   // un classement humain peut être plus juste que la règle mécanique.
-  const EXCEPTIONS_CONNUES = [236, 237, 511, 512, 513, 514, 515, 516, 517];
+  // Lines of `ecran.ts` since the types left it for `screen-types.ts` (2026-10-24): 194 lower.
+  const EXCEPTIONS_CONNUES = [47, 48, 322, 323, 324, 325, 326, 327, 328];
 
   it('coïncide plage par plage avec verdicts-commentaires.tsv, sauf les exceptions documentées', () => {
     const ecarts: string[] = [];

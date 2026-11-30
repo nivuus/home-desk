@@ -20,8 +20,8 @@ import voluptuous as vol
 from homeassistant.config_entries import SubentryFlowResult
 from homeassistant.helpers import selector
 
-from . import libelles, schema
-from .budget import BUDGET, check_budget
+from . import schema
+from .budget import BUDGET, screen_overflow
 from .const import (
     ERROR_ALERT_NOT_FIRST,
     ERROR_BUDGET_UNTENABLE_MODE,
@@ -62,7 +62,7 @@ from . import garde_ecran
 # round 1 (defect B), this module already importing BOTH names TOGETHER
 # being the proof that the seam was already separable.
 from .list_errors import _ERROR_BY_KEYWORD, _localiser_champ
-# Fix round 3: decision 7, wired HERE for "voiture" -- the seven fields
+# Fix round 3: decision 7, wired HERE for "voiture" -- the entity fields
 # of $defs/voiture (inline, without its own $defs) are entities just like
 # those of a "list" section (see registre.py). Final branch review (C1):
 # `avertissement_entites_inconnues` replaces the direct call to
@@ -124,12 +124,26 @@ SCHEMA_AGENCEMENT = vol.Schema(
     }
 )
 
-# The seven entities of $defs/voiture, never hardcoded again elsewhere — the
-# "sans_voiture" checkbox (brief, step 2) is NOT a contract field: it never
-# leaves this form, cf. SectionsObjetMixin.async_step_voiture.
+# The seven required entities of $defs/voiture, never hardcoded again
+# elsewhere — the "sans_voiture" checkbox (brief, step 2) is NOT a contract
+# field: it never leaves this form, cf. SectionsObjetMixin.async_step_voiture.
 CHAMPS_VOITURE = (
     "batterie", "autonomie", "branchee", "enCharge", "clim", "demarrerClim", "arreterClim",
 )
+
+# The five OPTIONAL charging entities of $defs/voiture (the car card's limit,
+# end time and actions), each with the domains its role allows: the actions
+# are pressed with `button.press` (`app/src/cards/car.ts`), so `button` only. Until fix
+# round 1 of card-stack task 6 they were YAML-only, and re-saving this
+# section erased them: the object is rebuilt from the form, so EVERY field
+# of $defs/voiture must be shown here (`note` included) or it is lost.
+CHAMPS_VOITURE_OPTIONNELS = {
+    "limite": ["number", "input_number"],
+    "finCharge": ["sensor"],
+    "demarrerCharge": ["button"],
+    "arreterCharge": ["button"],
+    "boutonLimite": ["button"],
+}
 
 SCHEMA_VOITURE = vol.Schema(
     {
@@ -137,6 +151,12 @@ SCHEMA_VOITURE = vol.Schema(
         **{
             vol.Optional(champ): selector.EntitySelector(selector.EntitySelectorConfig())
             for champ in CHAMPS_VOITURE
+        },
+        **{
+            vol.Optional(champ): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=domaines)
+            )
+            for champ, domaines in CHAMPS_VOITURE_OPTIONNELS.items()
         },
         vol.Optional("note"): str,
     }
@@ -175,11 +195,10 @@ class SectionsObjetMixin:
         Replays `schema.AGENCEMENT` (the complete mirror, including its two
         `Contains` — zones must contain "commandes", modes must contain
         "defaut") then, only if the object is structurally valid, the
-        SECOND out-of-schema rule of this task: the budget checked MODE BY
-        MODE, with the zones ENTERED HERE and the height/ambiance ACTUALLY
-        persisted. The refusal names the MOST COSTLY mode, not just a
-        number — "the timer mode overflows by X px", never "this screen
-        overflows by X px"."""
+        SECOND out-of-schema rule of this task: the budget, with the zones
+        ENTERED HERE and the height/ambiance ACTUALLY persisted. The screen
+        shows both an empty-stack composition and a card over the day, so the
+        refusal reports the LARGER of the two overflows (`screen_overflow`)."""
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
         errors: dict[str, str] = {}
@@ -233,25 +252,12 @@ class SectionsObjetMixin:
                 hauteur_utile = subentry.data.get(
                     "hauteurUtile", BUDGET["hauteurUtileParDefaut"]
                 )
-                pire_mode: str | None = None
-                pire_debordement = 0
-                for mode in valide["modes"]:
-                    debordement = check_budget(
-                        mode, rangee_ambiance, hauteur_utile, valide["zones"]
-                    )
-                    if debordement > pire_debordement:
-                        pire_debordement = debordement
-                        pire_mode = mode
-                if pire_mode is not None:
+                debordement = screen_overflow(
+                    valide.get("blocDefaut"), rangee_ambiance, hauteur_utile, valide["zones"]
+                )
+                if debordement:
                     errors["base"] = ERROR_BUDGET_UNTENABLE_MODE
-                    # Review round 2 (point 3): {mode} interpolated the RAW
-                    # contract identifier ("minuteur"), never translated —
-                    # whereas the matching SelectSelector
-                    # (translation_key="mode", round 1) already publishes
-                    # "Minuteur" / "Timer". `libelles.mode` reads the SAME
-                    # table.
-                    description_placeholders["mode"] = libelles.mode(self.hass, pire_mode)
-                    description_placeholders["debordement"] = str(pire_debordement)
+                    description_placeholders["debordement"] = str(debordement)
                 else:
                     # Review round 1 (Critical): schema.AGENCEMENT replayed
                     # above only sees THE LAYOUT itself, never the CROSS
@@ -276,7 +282,9 @@ class SectionsObjetMixin:
     async def async_step_voiture(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """The "Car" step (voiture): seven entities, or the "No car" checkbox.
+        """The "Car" step (voiture): seven required entities and five
+        optional charging ones, or the "No car" checkbox. A field cleared in
+        the form is dropped from the object.
         UNTICKING it (`sans_voiture=True`) REMOVES the object from the
         subentry — never seven fields left empty: the contract requires the
         COMPLETE object as soon as it exists (root `$defs`, `voiture` ->
@@ -324,7 +332,7 @@ class SectionsObjetMixin:
             else:
                 candidat = {
                     champ: user_input[champ]
-                    for champ in CHAMPS_VOITURE
+                    for champ in (*CHAMPS_VOITURE, *CHAMPS_VOITURE_OPTIONNELS)
                     if user_input.get(champ) not in (None, "")
                 }
                 if user_input.get("note"):
@@ -336,7 +344,7 @@ class SectionsObjetMixin:
                     errors[champ] = _ERROR_BY_KEYWORD.get(mot_cle, ERROR_FIELD_INVALID)
                 else:
                     # Fix round 3: decision 7, which had remained unwired
-                    # HERE -- the SEVEN fields of `voiture` are entities in
+                    # HERE -- the fields of `voiture` are entities in
                     # the contract (`$ref: entite`), as exposed to typos as
                     # any field of a "list" section. WARNS, never refuses
                     # -- same rule as the sections skeleton

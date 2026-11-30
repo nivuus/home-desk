@@ -215,10 +215,14 @@ function releverZones() {
 
 // `mode.mode` names the main mode a VARIANT exercises (`minuteur-solo` is the `minuteur` mode
 // with a single timer); without it, the entry's name is the mode.
+// The budget bills a block kind (`contrat/budget.json` -> `hauteurs.bloc*`), not a mode. Since
+// card-stack task 6 the stack decides it (`arrangementEcran(c, stackHead)`, `src/modes.ts`): a
+// scenario that puts a card at the head of the stack is `blocCarte`, the car block (the empty
+// stack's block on a car screen) is `blocHaut`, every other block is `blocDefaut`.
+const SCENARIOS_CARTE = ['minuteur', 'recette', 'media', 'cinema', 'menage', 'aeration'];
 const familleDuBloc = (nom) => {
-  if ((BUDGET.modesABlocMinuteur ?? []).includes(nom)) return 'blocMinuteur';
-  if ((BUDGET.modesABlocHaut ?? []).includes(nom)) return 'blocHaut';
-  return 'blocDefaut';
+  if (SCENARIOS_CARTE.includes(nom)) return 'blocCarte';
+  return nom === 'voiture' ? 'blocHaut' : 'blocDefaut';
 };
 
 const releves = [];
@@ -407,7 +411,10 @@ const hauteurs = {
     grilles.map((g) => g.gouttiere)),
   blocDefaut: maxBloc('blocDefaut'),
   blocHaut: maxBloc('blocHaut'),
-  blocMinuteur: maxBloc('blocMinuteur'),
+  // The stack card (media card redesign, 2026-10-24). `syntheseReduite`, the one-line synthèse the media modes may
+  // use, is NOT measured here: `outils/mesurer-carte-media.mjs` measures it with the card, and
+  // its value must be carried over by hand when this block is copied into `contrat/budget.json`.
+  blocCarte: maxBloc('blocCarte'),
   synthese: maxZone('synthese'),
   touteLaMaison: maxZone('touteLaMaison'),
 };

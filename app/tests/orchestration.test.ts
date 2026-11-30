@@ -2,7 +2,7 @@
 //
 // Tâche 12 : le CÂBLAGE. Chacun des modules construits par les onze tâches précédentes est
 // correct pris isolément (`tests/media.test.ts`, `tests/modes.test.ts`, `tests/agenda.test.ts`,
-// `tests/carte-media.test.ts`, `tests/rendu-modes.test.ts`, `tests/mouvement.test.ts`) — et aucun de ces tests ne peut voir qu'ils ne sont appelés par
+// `tests/carte-media.test.ts`, `tests/card-*.test.ts`, `tests/mouvement.test.ts`) — et aucun de ces tests ne peut voir qu'ils ne sont appelés par
 // personne. C'est exactement la classe de défaut que cette suite existe pour attraper : elle
 // monte le vrai `startScreen()`, pousse des états comme le ferait le websocket, et regarde ce que
 // `#app` porte réellement.
@@ -12,6 +12,13 @@ import type { Prevision } from '../src/meteo';
 import { monterDemarrage, restaurerReseau, vider } from './aides';
 
 afterEach(() => { restaurerReseau(); });
+
+/** A finger down and up in place, as on the tablet: card buttons act on release. */
+function appuyer(el: Element) {
+  for (const type of ['pointerdown', 'pointerup']) {
+    el.dispatchEvent(new PointerEvent(type, { clientX: 10, clientY: 10, pointerId: 1, bubbles: true }));
+  }
+}
 
 const AUJOURD_HUI: Prevision = { datetime: '2026-08-01T12:00:00', condition: 'sunny', temperature: 30 };
 const DEMAIN: Prevision = { datetime: '2026-08-02T12:00:00', condition: 'rainy', temperature: 35 };
@@ -41,7 +48,7 @@ describe('orchestration des modes', () => {
     });
 
     expect(racine.querySelector('.media')).not.toBeNull();
-    expect(racine.querySelector('.media .v')?.textContent).toContain('Blinding Lights');
+    expect(racine.querySelector('.media .titre')?.textContent).toContain('Blinding Lights');
     expect(racine.querySelector('.voiture')).toBeNull();
   });
 
@@ -55,10 +62,12 @@ describe('orchestration des modes', () => {
     expect(racine.classList.contains('sombre')).toBe(true);
     // Écran allumé sans lecture en cours : la carte est là, avec le nom de l'application faute de
     // titre — c'est la distinction `allumee` / `joue` de `media.ts`, exercée ici de bout en bout.
-    expect(racine.querySelector('.media .v')?.textContent).toContain('Plex');
+    expect(racine.querySelector('.media .titre')?.textContent).toContain('Plex');
   });
 
-  it('rend le bloc ménage quand l\'aspirateur tourne, même si la TV est allumée', async () => {
+  // Card-stack task 6: the vacuum and the TV are two cards of the stack. A robot that cleans on
+  // its own (rank 4) comes after the film (rank 3); it is in the stack, one swipe away.
+  it('stacks the vacuum card behind the TV while the robot cleans', async () => {
     const { racine, pousser } = await monterDemarrage(ECRANS.salon);
     await pousser('media_player.televiseur_salon_3', 'on', { supported_features: 153529 });
     await pousser('vacuum.aspirateur_cuisine', 'cleaning', { battery_level: 60 });
@@ -68,11 +77,12 @@ describe('orchestration des modes', () => {
     // le relâche — comme pour toute sortie de ce moteur, jamais une disparition instantanée.
     await Promise.resolve(); await Promise.resolve();
 
-    expect(racine.querySelector('.mode-bloc .t')?.textContent).toContain('Ménage');
-    expect(racine.querySelector('.media')).toBeNull();
+    expect(racine.querySelector('.carte')?.getAttribute('data-card')).toMatch(/^cinema:/);
+    expect(racine.querySelector('.points [data-card="aspirateur:vacuum.aspirateur_cuisine"]'))
+      .not.toBeNull();
   });
 
-  it('rend le bloc aération quand un ouvrant est ouvert depuis plus de 10 min et que le chauffage chauffe', async () => {
+  it('rend la carte aération quand un ouvrant est ouvert depuis plus de 10 min et que le chauffage chauffe', async () => {
     // Horloge figée : `Etat.appliquer` horodate avec `Date.now()`, `dessiner()` lit le
     // `maintenant` injecté — les deux doivent venir de la même horloge, sinon « ouvert depuis »
     // vaut n'importe quoi.
@@ -82,13 +92,13 @@ describe('orchestration des modes', () => {
       const { racine, pousser } = await monterDemarrage(ECRANS.salon, { maintenant: () => new Date() });
       await pousser('binary_sensor.porte_balcon_s_ouverture', 'on',
               { friendly_name: 'Porte balcon (S) Ouverture' });
-      expect(racine.querySelector('.mode-bloc')).toBeNull();   // 0 min : rien à signaler encore
+      expect(racine.querySelector('[data-card^="aeration:"]')).toBeNull();   // 0 min : rien à signaler encore
 
       vi.setSystemTime(new Date(2026, 7, 1, 14, 11));
       await pousser('climate.radiateur', 'heat');   // 11 min plus tard, et le chauffage tourne
 
-      expect(racine.querySelector('.mode-bloc .t')?.textContent).toContain('Ouvert');
-      expect(racine.querySelector('.mode-bloc .v')?.textContent).toContain('Porte balcon');
+      const carte = racine.querySelector('.carte[data-card^="aeration:"]');
+      expect(carte?.querySelector('.titre')?.textContent).toContain('Porte balcon');
       expect(racine.querySelector('.alerte')).toBeNull();   // une aération n'est jamais une alerte
     } finally {
       vi.useRealTimers();
@@ -102,14 +112,14 @@ describe('orchestration des modes', () => {
       const { racine, pousser } = await monterDemarrage(ECRANS.salon, { maintenant: () => new Date() });
       await pousser('vacuum.aspirateur_cuisine', 'cleaning', {});
       await pousser('binary_sensor.tablette_salon_mouvement', 'on', {});   // la maison bouge
-      await pousser('lock.aqara_smart_lock_u200_lite', 'unlocked', {});
+      await pousser('binary_sensor.eversweet_3_pro_uvc_niveau_d_eau', 'on', {});
       // Le bloc ménage sort réellement (remplacé par l'alerte), mais le moteur de mouvement
       // (`src/mouvement/moteur.ts`) anime cette sortie sur un CLONE dans `#mvt-fantomes`, qui
       // porte encore la classe `.mode-bloc` au-delà du redessin déclenché par `pousser()`, le
       // temps qu'il se relâche.
       await vider();
 
-      expect(racine.querySelector('.alerte')?.textContent).toContain('Porte déverrouillée');
+      expect(racine.querySelector('.alerte')?.textContent).toContain('Fontaine de Soraya à remplir');
       expect(racine.querySelector('.mode-bloc')).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -123,7 +133,7 @@ describe('orchestration des modes', () => {
       const { racine, pousser, silence } = await monterDemarrage(ECRANS.salon, {
         maintenant: () => new Date(),
       });
-      await pousser('lock.aqara_smart_lock_u200_lite', 'unlocked', {});
+      await pousser('binary_sensor.eversweet_3_pro_uvc_niveau_d_eau', 'on', {});
       await pousser('binary_sensor.tablette_salon_mouvement', 'on', {});
       expect(racine.querySelector('.alerte')).not.toBeNull();
 
@@ -220,29 +230,34 @@ describe('actions des blocs de mode', () => {
     await pousser('media_player.musique_salon', 'playing',
             { media_title: 'Blinding Lights', supported_features: 1 });
 
-    racine.querySelector('.media-bouton')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    // A card button acts on release (`cardPress`, `stack/swipe.ts`).
+    const pause = racine.querySelector('.media .bouton')!;
+    pause.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    pause.dispatchEvent(new Event('pointerup', { bubbles: true }));
 
     expect(appelerService).toHaveBeenCalledWith(
       'media_player', 'media_pause', { entity_id: 'media_player.musique_salon' });
   });
 
-  it('un appui sur le rail de volume envoie le niveau visé', async () => {
+  it('a press on volume + sets the level 5 % higher', async () => {
     const { racine, pousser, appelerService } = await monterDemarrage(ECRANS.salon);
     await pousser('media_player.musique_salon', 'playing',
             { media_title: 'Blinding Lights', supported_features: 1 | 4, volume_level: 0.5 });
 
-    racine.querySelector('.media-rail')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    const plus = racine.querySelector('[data-mvt="detail:volume-plus"]')!;
+    plus.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    plus.dispatchEvent(new Event('pointerup', { bubbles: true }));
 
-    const [domaine, service, donnees] = appelerService.mock.calls[0];
-    expect([domaine, service]).toEqual(['media_player', 'volume_set']);
-    expect(donnees).toHaveProperty('volume_level');
+    expect(appelerService).toHaveBeenCalledWith(
+      'media_player', 'volume_set', { entity_id: 'media_player.musique_salon', volume_level: 0.55 });
   });
 
   it('un appui sur « Ranger » renvoie l\'aspirateur à sa base', async () => {
     const { racine, pousser, appelerService } = await monterDemarrage(ECRANS.salon);
     await pousser('vacuum.aspirateur_cuisine', 'cleaning', { battery_level: 60 });
 
-    racine.querySelector('.mode-action')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    // The vacuum card's first button; a card button acts on release (`cardPress`).
+    appuyer(racine.querySelector('.carte[data-card^="aspirateur:"] .actions > :first-child')!);
 
     expect(appelerService).toHaveBeenCalledWith(
       'vacuum', 'return_to_base', { entity_id: 'vacuum.aspirateur_cuisine' });
@@ -254,10 +269,10 @@ describe('actions des blocs de mode', () => {
     // Le nœud est capturé AVANT la panne : hors ligne, `dessiner()` le remplace par le bandeau
     // « Hors ligne », mais un doigt déjà posé (ou un rendu que la dalle n'a pas encore repeint)
     // doit lui aussi se heurter au refus — c'est le rôle du garde dans `agir`, pas du rendu.
-    const bouton = racine.querySelector('.mode-action')!;
+    const bouton = racine.querySelector('.carte[data-card^="aspirateur:"] .actions > :first-child')!;
     silence(40_000);
 
-    bouton.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    appuyer(bouton);
 
     expect(appelerService).not.toHaveBeenCalled();
   });
@@ -282,7 +297,7 @@ describe('arbitrage de la source affichée', () => {
     // résolu au microtask suivant) ne le relâche — jamais un remplacement instantané.
     await Promise.resolve(); await Promise.resolve();
 
-    expect(racine.querySelector('.media .v')?.textContent).toContain('Retour vers le futur');
+    expect(racine.querySelector('.media .titre')?.textContent).toContain('Retour vers le futur');
     expect(racine.textContent).not.toContain('Blinding Lights');
   });
 
@@ -293,7 +308,7 @@ describe('arbitrage de la source affichée', () => {
     await pousser('media_player.musique_salon', 'paused',
             { media_title: 'Blinding Lights', supported_features: 1 });
 
-    expect(racine.querySelector('.media .v')?.textContent).toContain('Blinding Lights');
+    expect(racine.querySelector('.media .titre')?.textContent).toContain('Blinding Lights');
   });
 });
 

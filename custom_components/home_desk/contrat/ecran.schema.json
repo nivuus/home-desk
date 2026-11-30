@@ -48,6 +48,11 @@
         "clim": { "$ref": "#/$defs/entite" },
         "demarrerClim": { "$ref": "#/$defs/entite" },
         "arreterClim": { "$ref": "#/$defs/entite" },
+        "limite": { "$ref": "#/$defs/entite" },
+        "finCharge": { "$ref": "#/$defs/entite" },
+        "demarrerCharge": { "$ref": "#/$defs/entiteBouton" },
+        "arreterCharge": { "$ref": "#/$defs/entiteBouton" },
+        "boutonLimite": { "$ref": "#/$defs/entiteBouton" },
         "note": { "type": "string" }
       }
     },
@@ -108,6 +113,11 @@
       "pattern": "^[a-z_]+\\.[a-z0-9_]+$",
       "description": "Un entity_id Home Assistant : domaine.objet, minuscules."
     },
+    "entiteBouton": {
+      "type": "string",
+      "pattern": "^button\\.[a-z0-9_]+$",
+      "description": "Un entity_id du domaine button : la carte de la voiture le presse par button.press. Un script ou un interrupteur serait un bouton mort."
+    },
     "bouton": {
       "type": "object",
       "required": ["libelle", "icone", "entite"],
@@ -119,18 +129,23 @@
           "minLength": 1,
           "enum": [
             "agenda",
+            "arrosoir",
             "aspirateur",
+            "batterie",
             "book",
             "bulb",
+            "camera",
             "case",
             "clim",
             "cloudy",
             "coche",
             "croix",
             "entretien",
+            "etoile",
             "fenetre",
             "film",
             "flame",
+            "gamelle",
             "home",
             "horsligne",
             "jar",
@@ -138,6 +153,7 @@
             "list",
             "lock",
             "minuteur",
+            "moins",
             "moon",
             "partlycloudy",
             "pause",
@@ -149,7 +165,9 @@
             "repas",
             "rideau",
             "scan",
+            "snooze",
             "sofa",
+            "stop",
             "suivant",
             "sunny",
             "ventilateur"
@@ -200,6 +218,7 @@
       "additionalProperties": false,
       "properties": {
         "nom": { "type": "string", "minLength": 1 },
+        "piece": { "type": "string", "minLength": 1 },
         "titre": { "type": "array", "items": { "$ref": "#/$defs/entite" } },
         "sousTitre": { "type": "array", "items": { "$ref": "#/$defs/entite" } },
         "affiche": { "type": "array", "items": { "$ref": "#/$defs/entite" } },

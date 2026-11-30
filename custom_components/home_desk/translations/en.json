@@ -238,6 +238,7 @@
           "description": "Fill in only the entities this source uses; leave the other fields empty.",
           "data": {
             "nom": "Name",
+            "piece": "Room",
             "titre": "Title entities",
             "sousTitre": "Subtitle entities",
             "affiche": "Cover art entities",
@@ -305,6 +306,11 @@
             "clim": "Air conditioning (state)",
             "demarrerClim": "Start air conditioning",
             "arreterClim": "Stop air conditioning",
+            "limite": "Charge limit (optional)",
+            "finCharge": "Charge end time (optional)",
+            "demarrerCharge": "Start charging (optional)",
+            "arreterCharge": "Stop charging (optional)",
+            "boutonLimite": "Apply charge limit (optional)",
             "note": "Note"
           }
         },
@@ -342,17 +348,80 @@
         "allumee_incomplet": "Fill in both the \"on\" entity and its states, or clear them both.",
         "champ_element_requis": "This list must contain a value the screen requires (\"Commands\" for zones, \"Default\" for modes).",
         "recette_sans_mode": "This tile opens the Recipe view, but the \"recette\" mode is not in the screen's modes (\"Blocks and modes\" section): the screen will never show the recipe's resume point on the home screen. Add the \"recette\" mode in \"Blocks and modes\" before saving this tile.",
-        "budget_intenable_mode": "The {mode} mode overflows by {debordement} px with these zones. Increase the usable height, remove a zone, or remove this mode.",
+        "budget_intenable_mode": "The screen overflows by {debordement} px with these zones, whether it shows a card over the day or the empty stack. Increase the usable height or remove a zone.",
         "alerte_pas_en_tete": "An alert must never yield to another mode: uncheck every mode above, then check them again in the order you want, starting with \"Alert\".",
         "ecran_deviendrait_invalide": "This change would make the screen invalid: it was not saved. Open the \"{section}\" section to fix the inconsistency before continuing."
       },
       "create_entry": {
         "default": "The screen has been created.{entites_inconnues}"
       }
+    },
+    "maison": {
+      "entry_type": "House",
+      "initiate_flow": {
+        "user": "House media sources"
+      },
+      "step": {
+        "sources": {
+          "title": "House media sources",
+          "description": "The sources shared by every tablet. Choose an existing source to edit, move or delete it, or tick \"Add\" for a new one.{entites_inconnues}",
+          "data": {
+            "choix": "Existing source",
+            "nouveau": "Add a new source"
+          }
+        },
+        "sources_element": {
+          "title": "House media source",
+          "description": "The room this source plays in is required. Fill in only the entities this source uses; leave the other fields empty.",
+          "data": {
+            "nom": "Name",
+            "piece": "Room",
+            "titre": "Title entities",
+            "sousTitre": "Subtitle entities",
+            "affiche": "Cover art entities",
+            "progression": "Progress entities",
+            "transport": "Transport entities",
+            "volume": "Volume entities",
+            "allumee_entite": "\"On\" entity (optional)",
+            "allumee_etats": "\"On\" states, comma-separated",
+            "note": "Note",
+            "geste": "Action"
+          }
+        }
+      },
+      "error": {
+        "champ_vide": "This field cannot be empty.",
+        "champ_invalide": "This field is not valid.",
+        "champ_requis": "This field must be filled in.",
+        "champ_format_invalide": "This field does not match the expected format.",
+        "champ_type_invalide": "This field does not have the expected type.",
+        "champ_trop_court": "This field is too short.",
+        "champ_valeur_non_autorisee": "This value is not allowed for this field.",
+        "champ_inconnu": "This field is not recognized.",
+        "champ_valeur_figee": "This field can only take a single value.",
+        "champ_trop_peu_d_elements": "This field does not have enough items.",
+        "champ_trop_d_elements": "This field has too many items.",
+        "champ_doublon": "This field contains a duplicate.",
+        "champ_element_requis": "This list must contain a value the screen requires (\"Commands\" for zones, \"Default\" for modes).",
+        "selection_manquante": "Check \"Add\" for a new item; if the list isn't empty, you can also pick an existing one.",
+        "allumee_incomplet": "Fill in both the \"on\" entity and its states, or clear them both.",
+        "maison_deviendrait_invalide": "This change would make the house source list invalid: it was not saved."
+      },
+      "abort": {
+        "already_configured": "The house is already configured: edit its sources from the existing subentry."
+      },
+      "create_entry": {
+        "default": "The house media sources were created. Reconfigure this subentry to add some."
+      }
     }
   },
   "avertissements": {
     "entites_inconnues": "Entities entered but missing from the Home Assistant registry, to check (an entity may appear later): {liste}"
+  },
+  "exceptions": {
+    "appliance_room_unknown": {
+      "message": "Import refused, nothing was written: appliance {position} ({type}) is in room \"{piece}\", and no screen of the file has that name, so its card would show nowhere. Give it the exact name of a screen ({pieces}), or \"maison\" if it waits for a gesture."
+    }
   },
   "services": {
     "exporter": {

@@ -12,14 +12,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { render, html } from 'lit';
 import { Etat } from '../src/etat';
-import { ECRANS, type EntreeSynthese } from '../src/ecran';
+import { ECRANS } from '../src/ecran';
+import type { EntreeSynthese } from '../src/screen-types';
 import { rendreCorps, ligneSynthese, rendreAlerte } from '../src/rendu/corps';
 import { etiquette } from '../src/rendu/tile';
 import { rendreMaison } from '../src/rendu/maison';
 import type { Alerte } from '../src/contexte';
 import type { ContexteModes } from '../src/modes';
 import { AGENCEMENT_DEFAUT, type Agencement, type Zone } from '../src/agencement';
-import type { Ecran } from '../src/ecran';
+import type { Ecran } from '../src/screen-types';
+import type { CardType } from '../src/stack/types';
 
 const ev = (id: string, etat: string, attributes: Record<string, unknown> = {}) =>
   ({ entity_id: id, state: etat, attributes });
@@ -68,7 +70,7 @@ beforeEach(() => { hote = document.createElement('div'); document.body.appendChi
  *  défaut). Point de départ commun à tous les tests de rangées ci-dessous, chacun n'y changeant
  *  que le champ qu'il exerce (`{ ...CTX_CALME, … }`). */
 const CTX_CALME: ContexteModes = {
-  alerte: false, aspirateurEnMarche: false, ecranAllume: false, sourceJoue: false,
+  alerte: false, ecranAllume: false, sourceJoue: false,
   ouvrantOuvertDepuisMs: 0, chauffageEnMarche: false, ilPleut: false, serrureDeverrouillee: false,
   temperatureExterieure: 18, soleilLeve: true, modeInvites: false,
   // Tâche 7 alimentera ce champ pour de bon (branchement de `listerMinuteurs`) ; ici, contexte
@@ -120,6 +122,12 @@ function declencheur(entree: EntreeSynthese): string {
 const _operateurIncoherent: EntreeSynthese = { entite: 'sensor.x', operateur: '<', valeur: '35', texte: 't' };
 void _operateurIncoherent;
 
+
+/** The body under the stack's head card `head` (card-stack task 6): the budget and the controls'
+ *  promotions follow the head card, no longer a mode read from the context. */
+const corpsSous = (etat: Etat, piece: Ecran, ctx: ContexteModes, head: CardType | null) =>
+  rendreCorps(etat, piece, undefined, ctx, undefined, false, false, undefined, head);
+
 describe('smoke rendreCorps', () => {
   it('colore la commande chauffage quand climate.radiateur est en chauffe (heat), pas seulement on', () => {
     const etat = new Etat();
@@ -160,25 +168,25 @@ describe('smoke rendreCorps', () => {
     expect(commandes).toHaveLength(1);   // seule light.lumiere_salon reste
   });
 
-  // Tâche 3 (mouvement, 2026-08-22) — LE BALAYAGE A DISPARU. `data-mvt-etat` sur la tuile n'avait
-  // plus qu'un seul lecteur (`moteur.ts`, pour NOMMER les deux couches du balayage) : leur
-  // suppression rend cet attribut mort sur la tuile, jamais recopié à tort par un futur ajout de
-  // rôle qui en aurait encore besoin (`chiffre`/`bloc`, eux, le posent toujours ailleurs).
-  //
-  // I3 (revue finale) — DÉSARMÉ EN SILENCE avec `[data-mvt^="tuile:"]` seul : depuis le marquage
-  // des ambiances (tâche 7), la PREMIÈRE tuile en ordre document est une tuile d'ambiance
-  // (`tuile:amb-<entité>`, `corps.ts`), qui n'a JAMAIS porté `data-mvt-etat` — l'assertion restait
-  // donc vraie quelle que soit l'implémentation de la tuile de commande, la seule que ce test
-  // prétend couvrir. `.commande[data-mvt^="tuile:"]` ancre le sélecteur sur la classe de
-  // l'élément visé, pas sur le premier `tuile:` rencontré dans le document.
-  it('une tuile de commande ne porte plus d\'état de mouvement — le balayage a disparu', () => {
-    const etat = new Etat();
-    etat.appliquer(ev('light.lumiere_salon', 'on'));
-    const div = document.createElement('div');
-    render(rendreCorps(etat, ECRANS.salon), div);
-    const tuile = div.querySelector('.commande[data-mvt^="tuile:"]') as HTMLElement;
-    expect(tuile).not.toBeNull();
-    expect(tuile.dataset.mvtEtat).toBeUndefined();
+  // 2026-11-06 — the tile carries again a motion state, for another reader: the engine swaps the
+  // whole tile when what it SHOWS of its state changes (colour, label, gauge, height), so these
+  // never change one after the other. `.commande[data-mvt^="tuile:"]`: the first `tuile:` in
+  // document order is an ambience tile, which carries no state.
+  it('une tuile de commande porte tout ce qu\'elle montre de son état, et en change avec lui', () => {
+    const lire = (etatLampe: string) => {
+      const etat = new Etat();
+      etat.appliquer(ev('light.lumiere_salon', etatLampe));
+      const div = document.createElement('div');
+      render(rendreCorps(etat, ECRANS.salon), div);
+      const tuile = div.querySelector(
+        '.commande[data-mvt="tuile:light.lumiere_salon"]') as HTMLElement;
+      return { etat: tuile.dataset.mvtEtat, libelle: tuile.querySelector('.s')!.textContent! };
+    };
+    const allumee = lire('on');
+    const eteinte = lire('off');
+    expect(allumee.etat).toContain(allumee.libelle);
+    expect(eteinte.etat).toContain(eteinte.libelle);
+    expect(allumee.etat).not.toBe(eteinte.etat);
   });
 
   it('ligneSynthese reste permanente (texte non vide) même sans aucune entité', () => {
@@ -696,15 +704,16 @@ describe('rangées de commandes selon le mode', () => {
       .toEqual(['Porte']);
   });
 
-  // 2026-08-29 : le salon garde ses quatre commandes MÊME en média — c'est précisément ce que la
-  // rangée « Ambiance » supprimée finance (cf. `rangeeAmbiance`, `modes.ts`). Une pièce qui garde
-  // sa rangée, elle, retombe bien à deux : vérifié juste en dessous sur la cuisine, pour que la
-  // règle reste couverte des deux côtés.
-  it('garde quatre commandes en mode média, la rangée Ambiance ayant payé la seconde', () => {
+  // 2026-08-29: the living room kept its four controls in media mode, paid by the Ambiance row
+  // it gave up. 2026-10-24: the redesigned media card (264 px, `blocCarte`) costs more than that
+  // row gave back — the budget's arrangement reduces the synthèse and keeps ONE row, two places,
+  // which the two pins of the living room take (`epingler`, `modes.ts`).
+  it('en mode média, le salon garde une rangée : ses deux épingles', () => {
     const etat = etatSalonComplet();
-    render(rendreCorps(etat, ECRANS.salon, undefined,
-                       { ...CTX_SALON, sourceJoue: true }), hote);
-    expect(places(hote)).toBe(4);
+    render(corpsSous(etat, ECRANS.salon, CTX_SALON, 'media'), hote);
+    expect(places(hote)).toBe(2);
+    expect(Array.from(hote.querySelectorAll('.commande .t')).map((e) => e.textContent))
+      .toEqual(['Porte', 'Rideau']);
   });
 
   it('une pièce qui garde sa rangée Ambiance retombe à deux commandes en mode média', () => {
@@ -715,8 +724,7 @@ describe('rangées de commandes selon le mode', () => {
       ['todo.home_stock_shopping', '5', {}],
       ['sensor.home_stock_next_meal', '2', {}],
     ] as const) etat.appliquer(ev(id, v, attrs));
-    render(rendreCorps(etat, ECRANS.cuisine, undefined,
-                       { ...CTX_CALME, sourceJoue: true }), hote);
+    render(corpsSous(etat, ECRANS.cuisine, CTX_CALME, 'media'), hote);
     expect(hote.querySelectorAll('.commande').length).toBe(2);
   });
 
@@ -727,36 +735,39 @@ describe('rangées de commandes selon le mode', () => {
     expect(libelles).not.toContain('Ambilight');
   });
 
-  it('affiche Ambilight en mode cinéma, sans déloger la Porte ni le Rideau', () => {
+  // 2026-10-24: on two places (the media card's budget, see above) the two pins win and
+  // Ambilight gives way — `epingler` lets pinned tiles take the LAST places, and there are only
+  // two.
+  it('en mode cinéma au salon, les deux épingles prennent les deux places', () => {
     const etat = etatSalonComplet();
-    render(rendreCorps(etat, ECRANS.salon, undefined,
-                       { ...CTX_SALON, ecranAllume: true }), hote);
+    render(corpsSous(etat, ECRANS.salon, CTX_SALON, 'cinema'), hote);
     const libelles = Array.from(hote.querySelectorAll('.commande .t')).map((e) => e.textContent);
-    expect(libelles).toEqual(['Ambilight', 'Porte', 'Rideau']);
+    expect(libelles).toEqual(['Porte', 'Rideau']);
   });
 
   // Épinglage de la porte (2026-08-04) vérifié sur le rendu réel, pas seulement sur l'ordre :
   // c'est une tuile PEINTE que le propriétaire attend au salon, dans tous les modes du jour, et
   // sans rangée supplémentaire (le nombre de tuiles ne bouge pas d'un mode à l'autre).
   it('la porte ET le rideau sont peints dans tous les modes du jour, sans rangée en plus', () => {
-    const modes = [
-      ['courant', CTX_SALON],
-      ['média', { ...CTX_SALON, sourceJoue: true }],
-      ['cinéma', { ...CTX_SALON, ecranAllume: true }],
-      ['voiture', { ...CTX_SALON, blocDefaut: 'voiture' as const }],
-      ['ménage', { ...CTX_SALON, aspirateurEnMarche: true }],
-      ['chaleur', { ...CTX_SALON, temperatureExterieure: 35 }],
-    ] as const;
-    for (const [nom, ctx] of modes) {
+    const modes: Array<[string, ContexteModes, CardType | null]> = [
+      ['courant', CTX_SALON, null],
+      ['média', CTX_SALON, 'media'],
+      ['cinéma', CTX_SALON, 'cinema'],
+      ['voiture', { ...CTX_SALON, blocDefaut: 'voiture' as const }, null],
+      ['ménage', CTX_SALON, 'aspirateur'],
+      ['chaleur', { ...CTX_SALON, temperatureExterieure: 35 }, null],
+    ];
+    for (const [nom, ctx, head] of modes) {
       const etat = etatSalonComplet();
-      render(rendreCorps(etat, ECRANS.salon, undefined, ctx), hote);
+      render(corpsSous(etat, ECRANS.salon, ctx, head), hote);
       const libelles = Array.from(hote.querySelectorAll('.commande .t')).map((e) => e.textContent);
       expect(libelles, nom).toContain('Porte');
       // Sous chaleur, la même tuile s'appelle « Fermer » : c'est la consigne du jour, pas un objet.
       expect(libelles.includes('Rideau') || libelles.includes('Fermer'), nom).toBe(true);
-      // Four places in EVERY mode: the count no longer moves from one mode to the next, which is
-      // what the ambiance row given back to the budget buys (the tall door takes two).
-      expect(places(hote), nom).toBe(4);
+      // Four places in every mode but the ones that show a card: the ambiance row given back to
+      // the budget buys them (the tall door takes two). A card leaves one row (`arrangement`,
+      // `screen-budget.ts`), where the door is a normal tile.
+      expect(places(hote), nom).toBe(head !== null ? 2 : 4);
     }
   });
 
@@ -869,7 +880,7 @@ describe('rangée Ambiance — absente quand la pièce n\'en déclare aucune', (
   // que de se découvrir un jour à l'écran.
   it('une tuile minuteur seule suffit à garder la rangée', () => {
     const div = document.createElement('div');
-    const tuile = html`<div class="ambiance" data-minuteur-entree>Minuteur</div>`;
+    const tuile = () => html`<div class="ambiance" data-minuteur-entree>Minuteur</div>`;
     render(rendreCorps(etatSalonComplet(), ECRANS.salon, undefined, undefined, tuile), div);
     const groupe = div.querySelector<HTMLElement>('.groupe')!;
     expect(groupe).not.toBeNull();
@@ -889,7 +900,7 @@ describe('rangée Ambiance — 4e tuile', () => {
   it('ajoute la tuile fournie et l\'inclut dans le compte', () => {
     const etat = new Etat();
     const div = document.createElement('div');
-    const tuile = html`<div class="ambiance" data-minuteur-entree>Minuteur</div>`;
+    const tuile = () => html`<div class="ambiance" data-minuteur-entree>Minuteur</div>`;
     render(
       rendreCorps(etat, ECRANS.cuisine, undefined, undefined, tuile),
       div,

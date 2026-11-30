@@ -29,7 +29,7 @@
   au mieux inutile, au pire une course.
 - **`home-stock` n'est pas dans `requires.packages`** : dépendance de bus, pas
   d'installation. Le silence que cela produisait est corrigé dans l'application
-  par `absenceNommee` (`app/src/ecran.ts`), pas par une ligne de manifeste.
+  par `absenceNommee` (`app/src/screen-types.ts`), pas par une ligne de manifeste.
 - **Les `id:` des sept automations de `packages/home_desk.yaml` sont ceux de
   production.** Ils fixent l'`entity_id` des entités `automation.*` dans le
   registre ; les changer perdrait l'historique et les traces.
@@ -83,7 +83,7 @@ c'est ce qui transformait la curiosité en dette (plan 2, n°2).
 
 ## `absenceNommee` — les cinq points de passage
 
-Le champ est déclaré sur `Bouton` et sur `EntreeSynthese` (`app/src/ecran.ts`).
+Le champ est déclaré sur `Bouton` et sur `EntreeSynthese` (`app/src/screen-types.ts`).
 Une commande qui le porte n'est jamais filtrée quand son entité est muette :
 elle reste, inerte, et affiche son libellé. Cinq endroits le respectent, et
 **tous les cinq sont nécessaires** — le plan n'en nommait que trois :
@@ -161,10 +161,15 @@ suivantes par une convention de dépôt, sans filet automatique :
   test_garde_ecran_est_le_seul_module_a_appeler_une_porte_d_ecriture`,
   table `_PORTES_ECRITURE`). `garde_ecran.persister_si_valide` (mise à
   jour d'une sous-entrée) et `garde_ecran.importer_ecrans` (tâche 9,
-  création en masse) sont les deux seuls appelants légitimes — rejoints
+  création en masse) sont deux appelants légitimes — rejoints
   le 2026-09-28 par `garde_ecran.migrate_subentry`, la réécriture au
   chargement des écrans de version 1 (`migration.py` calcule la donnée,
-  `garde_ecran.py` l'écrit). Relevé en
+  `garde_ecran.py` l'écrit), puis par `garde_ecran.persist_house_if_valid`
+  (écriture de la sous-entrée maison). **Corrigé le 2026-10-24** — cette
+  section disait « les deux seuls appelants légitimes » ; ils sont quatre
+  (`persister_si_valide`, `importer_ecrans`, `migrate_subentry`,
+  `persist_house_if_valid`), la sous-entrée maison ayant ajouté le
+  quatrième, toujours dans `garde_ecran.py`. Relevé en
   relecture finale de branche (deuxième ronde) : cette section (première
   ronde) omettait purement et simplement `async_remove_subentry` de son
   compte (« Six » portes listées, aucune n'étant celle-ci) — un appel
@@ -195,6 +200,34 @@ suivantes par une convention de dépôt, sans filet automatique :
   `validateurs.py` ne contient aucun `pathlib.Path`, aucun JSON, ce qui
   évite la dépendance circulaire. La prochaine extraction suit la même
   ligne ; ne coupez pas à un nombre de lignes.
+
+## Index — motion bench (detail: `docs/claude/motion-bench.md`)
+
+- `make test-motion` films no video: it steps the real bundle one frame at a time against a fake
+  Home Assistant and fails when a replaced state comes back or a state pops within one frame.
+  Judge an animation change there before judging it on the wall.
+
+## Index — maison et carte média (détail : `docs/claude/maison-et-budget-media.md`)
+
+- **Sous-entrée maison** (`SUBENTRY_HOUSE = "maison"`, `maison.py`
+  `HouseSubentryFlow`, commande WS `home_desk/maison`, contrat
+  `contrat/maison.schema.json` + `cas-maison.json`, `schema.validate_house`) :
+  sources média de la maison, champ `piece` obligatoire (facultatif sur les
+  sources propres d'un écran), et depuis la version 2 les `appareils` de la
+  pile (rôles par type dans le contrat seul, miroir `appliances.py`). Bloc
+  `maison:` du YAML ; absent à l'import, il supprime la maison.
+- **Pile de cartes** (détail : `docs/claude/pile-de-cartes.md`) : rangs, prise
+  de place, retour à 60 s, budget par genre de bloc, cadre et jetons, glissement,
+  « plus tard », ajout d'un type de carte ; contrôle de rendu
+  `app/outils/verifier-pile.mjs` (échoue si un `CardType` n'a pas de fixture). Les
+  16 types, leurs rangs, les rôles d'appareils, l'ordre de fusion : même fichier.
+  Exemple `maison.appareils` (validé par `make test-composant`) :
+  `docs/claude/pile-de-cartes-appareils.example.yaml`.
+- **Teintes de la carte média** : `app/src/tones.ts`,
+  `app/src/rendu/poster-sampler.ts`, `app/src/boot/card-tones.ts`; flou et
+  assombrissement de la pochette : `app/src/poster-filter.ts` (une seule
+  définition pour le calque et l'échantillonneur, jamais dans une feuille de
+  style) ; contrôle de rendu `app/outils/verifier-carte-media.mjs`.
 
 ## Dettes connues du composant, reportées au 3b/3c
 

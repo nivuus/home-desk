@@ -52,6 +52,7 @@ from .fautes import (
 # Task 3 decision: never "../../contrat", always relative to the module.
 # Pinned by test_schema_lit_le_contrat_embarque (tests/composant/test_schema.py).
 CHEMIN_SCHEMA = pathlib.Path(__file__).parent / "contrat" / "ecran.schema.json"
+CHEMIN_MAISON = pathlib.Path(__file__).parent / "contrat" / "maison.schema.json"
 
 # Public (fix round 2, task 7): this module remains the ONLY one that READS
 # the embedded contract (see the module docstring) -- `registre.py` had
@@ -67,6 +68,7 @@ _ICONES = frozenset(_DEFS["bouton"]["properties"]["icone"]["enum"])
 _OPERATEURS = frozenset(_DEFS["synthese"]["properties"]["operateur"]["enum"])
 
 _ENTITE_PATTERN = re.compile(_DEFS["entite"]["pattern"])
+_BOUTON_PATTERN = re.compile(_DEFS["entiteBouton"]["pattern"])
 _VUE_PATTERN = re.compile(_DEFS["bouton"]["properties"]["vue"]["pattern"])
 
 # Public (no _ prefix): config_flow.py reuses them to refuse an
@@ -151,6 +153,8 @@ from .validateurs import (  # noqa: E402
 hauteur_utile = _hauteur_utile(HAUTEUR_MIN, HAUTEUR_MAX)
 
 ENTITE = _string_pattern(_ENTITE_PATTERN)
+# The car actions the card presses with `button.press` (`$defs/entiteBouton`).
+ENTITE_BOUTON = _string_pattern(_BOUTON_PATTERN)
 
 
 # --------------------------------------------------------------------------
@@ -218,6 +222,7 @@ _ALLUMEE = vol.Schema(
 SOURCE = vol.Schema(
     {
         vol.Required("nom"): _string(1),
+        vol.Optional("piece"): _string(1),
         vol.Required("titre"): [ENTITE],
         vol.Required("sousTitre"): [ENTITE],
         vol.Required("affiche"): [ENTITE],
@@ -248,6 +253,11 @@ VOITURE = vol.Schema(
         vol.Required("clim"): ENTITE,
         vol.Required("demarrerClim"): ENTITE,
         vol.Required("arreterClim"): ENTITE,
+        vol.Optional("limite"): ENTITE,
+        vol.Optional("finCharge"): ENTITE,
+        vol.Optional("demarrerCharge"): ENTITE_BOUTON,
+        vol.Optional("arreterCharge"): ENTITE_BOUTON,
+        vol.Optional("boutonLimite"): ENTITE_BOUTON,
         vol.Optional("note"): _string(),
     },
     extra=vol.PREVENT_EXTRA,
@@ -338,3 +348,54 @@ def valider(brut: dict) -> dict:
     conform."""
     return ECRAN(brut)
 
+
+
+# --------------------------------------------------------------------------
+# The house subentry (contrat/maison.schema.json): the media sources that
+# serve EVERY tablet, declared once, and (version 2) the appliances behind
+# the stack's cards. Each source is a screen source whose `piece` is
+# REQUIRED -- the `allOf: [{$ref source}, {required: [piece]}]` of the
+# contract. The appliance roles per type are BUILT from the contract's
+# `if/then` branches (`appliances.py`), never retyped here.
+# --------------------------------------------------------------------------
+
+from .appliances import appliance_validator  # noqa: E402
+
+MAISON_JSON = json.loads(CHEMIN_MAISON.read_text(encoding="utf-8"))
+VERSION_MAISON: int = MAISON_JSON["properties"]["version"]["const"]
+# The `piece` of an appliance shown on every tablet: the one value `$defs/pieceDeTablette`
+# refuses (the tablet's `WHOLE_HOUSE`, `app/src/stack/appliances.ts`).
+WHOLE_HOUSE: str = MAISON_JSON["$defs"]["pieceDeTablette"]["not"]["const"]
+
+
+def _piece_requise(source: dict) -> dict:
+    """The `{required: [piece]}` branch of the house source item. Same
+    mechanism as `_invariants_croises`: a RequiredFieldInvalid whose last
+    path segment is the missing field, which `motif()` strips (ajv designates
+    the object, not the field)."""
+    if "piece" not in source:
+        raise vol.RequiredFieldInvalid("piece est requis pour une source de la maison", path=["piece"])
+    return source
+
+
+# One item of the house list: a screen source whose `piece` is required.
+# Public because the house flow (maison.py) validates one item at a time.
+SOURCE_MAISON = vol.All(SOURCE, _piece_requise)
+
+APPAREIL = appliance_validator(MAISON_JSON["$defs"], ENTITE)
+
+MAISON = vol.Schema(
+    {
+        vol.Required("version"): _const(VERSION_MAISON),
+        vol.Required("sources"): [SOURCE_MAISON],
+        vol.Required("appareils"): [APPAREIL],
+    },
+    extra=vol.PREVENT_EXTRA,
+)
+
+
+def validate_house(raw: dict) -> dict:
+    """Validates the house subentry. Raises vol.Invalid (in practice a
+    vol.MultipleInvalid) if `raw` does not conform, with the same
+    `path: keyword` motif as `valider`."""
+    return MAISON(raw)

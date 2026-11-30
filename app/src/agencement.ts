@@ -13,7 +13,7 @@
  *  Module PUR : aucun import de rendu, aucune lecture d'état. Même règle que `modes.ts`, et c'est
  *  ce qui le rend testable sans navigateur. */
 import type { ModePrincipal, Modulateur } from './modes';
-import type { Ecran } from './ecran';
+import type { Ecran } from './screen-types';
 
 /** Les zones MOBILES. Le bandeau n'y est pas : c'est la barre d'état de l'écran, la déplacer n'a
  *  pas de sens et coûterait un cas de plus au moteur. « Toute la maison » non plus : elle est
@@ -61,7 +61,7 @@ export type Agencement = {
    *  ce test de présence : le salon le porte maintenant explicitement (`'voiture'`), à côté de son
    *  objet `voiture` (`ecran.ts`) toujours nécessaire comme DONNÉE (les six entités à lire).
    *  - `'voiture'` (salon) : `rendreVoiture` (`rendu/voiture.ts`), bloc plus haut que la normale
-   *    (2 commandes au lieu de 4, cf. `combien`, `modes.ts`).
+   *    (2 commandes au lieu de 4, cf. `combien`, `screen-budget.ts`).
    *  - `'repas'` (kitchen): `renderNextMeal` (`rendu/defaut.ts`), the next meal read from the
    *    attributes of `sensor.home_stock_next_meal` (see `src/garde-manger.ts`).
    *  - `'agenda'` (bureau) : `rendreProchainRdv` (`rendu/defaut.ts`), le prochain rendez-vous du

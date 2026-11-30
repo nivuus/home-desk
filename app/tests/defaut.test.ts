@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render } from 'lit';
 import {
-  rendreProchainRdv, rendreEntretien, renderNextMeal, rendreRecetteReduite,
+  rendreProchainRdv, rendreEntretien, renderNextMeal,
 } from '../src/rendu/defaut';
 import type { Evenement } from '../src/agenda';
 import type { NextMeal } from '../src/garde-manger';
@@ -17,7 +17,9 @@ let hote: HTMLElement;
 beforeEach(() => { hote = document.createElement('div'); document.body.appendChild(hote); });
 
 describe('rendreProchainRdv', () => {
-  const maintenant = new Date('2026-08-03T14:00:00+02:00');
+  // Local wall-clock times, no offset: the card shows the hour in the tablet's own time zone,
+  // so a fixed offset here would only pass on a machine set to that offset.
+  const maintenant = new Date('2026-08-03T14:00:00');
 
   it('rend undefined sans aucun événement', () => {
     expect(rendreProchainRdv([], maintenant)).toBeUndefined();
@@ -26,7 +28,7 @@ describe('rendreProchainRdv', () => {
   it('affiche l\'heure et le résumé du prochain rendez-vous du jour', () => {
     const div = document.createElement('div');
     const evenements: Evenement[] = [
-      { resume: 'Réunion client', debut: '2026-08-03T16:30:00+02:00', estAnniversaire: false },
+      { resume: 'Réunion client', debut: '2026-08-03T16:30:00', estAnniversaire: false },
     ];
     render(rendreProchainRdv(evenements, maintenant)!, div);
     expect(div.querySelector('.mode-bloc .t')?.textContent).toBe('Rendez-vous');
@@ -36,8 +38,8 @@ describe('rendreProchainRdv', () => {
   it('choisit le plus proche parmi plusieurs rendez-vous à venir aujourd\'hui', () => {
     const div = document.createElement('div');
     const evenements: Evenement[] = [
-      { resume: 'Le plus tard', debut: '2026-08-03T19:00:00+02:00', estAnniversaire: false },
-      { resume: 'Le plus proche', debut: '2026-08-03T15:00:00+02:00', estAnniversaire: false },
+      { resume: 'Le plus tard', debut: '2026-08-03T19:00:00', estAnniversaire: false },
+      { resume: 'Le plus proche', debut: '2026-08-03T15:00:00', estAnniversaire: false },
     ];
     render(rendreProchainRdv(evenements, maintenant)!, div);
     expect(div.querySelector('.mode-bloc .v')?.textContent).toBe('15:00 — Le plus proche');
@@ -45,14 +47,14 @@ describe('rendreProchainRdv', () => {
 
   it('ignore un rendez-vous déjà commencé', () => {
     const evenements: Evenement[] = [
-      { resume: 'Déjà passé', debut: '2026-08-03T13:00:00+02:00', estAnniversaire: false },
+      { resume: 'Déjà passé', debut: '2026-08-03T13:00:00', estAnniversaire: false },
     ];
     expect(rendreProchainRdv(evenements, maintenant)).toBeUndefined();
   });
 
   it('ignore un rendez-vous du lendemain', () => {
     const evenements: Evenement[] = [
-      { resume: 'Demain', debut: '2026-08-04T09:00:00+02:00', estAnniversaire: false },
+      { resume: 'Demain', debut: '2026-08-04T09:00:00', estAnniversaire: false },
     ];
     expect(rendreProchainRdv(evenements, maintenant)).toBeUndefined();
   });
@@ -70,7 +72,7 @@ describe('rendreProchainRdv', () => {
   it('ne rend jamais de .mode-action (aucune action possible sur ce bloc)', () => {
     const div = document.createElement('div');
     const evenements: Evenement[] = [
-      { resume: 'Réunion', debut: '2026-08-03T16:30:00+02:00', estAnniversaire: false },
+      { resume: 'Réunion', debut: '2026-08-03T16:30:00', estAnniversaire: false },
     ];
     render(rendreProchainRdv(evenements, maintenant)!, div);
     expect(div.querySelector('.mode-action')).toBeNull();
@@ -137,7 +139,7 @@ describe('rendreEntretien', () => {
   // `white-space: nowrap` (`base.css`) et trois résumés de 46 caractères seraient coupés à la
   // première ligne. Avec, la hauteur du bloc est identique à celle de `renderNextMeal`/
   // `rendreProchainRdv` quel que soit le nombre de tâches — c'est ce qui garantit que le repli ne
-  // coûte pas une commande de plus que les blocs qu'il remplace (`combien`, `modes.ts`).
+  // coûte pas une commande de plus que les blocs qu'il remplace (`combien`, `screen-budget.ts`).
   it('borne la valeur à deux lignes, quel que soit le nombre de tâches', () => {
     const div = document.createElement('div');
     render(rendreEntretien(TACHES)!, div);
@@ -211,24 +213,6 @@ describe('renderNextMeal', () => {
   });
 });
 
-describe('rendreRecetteReduite', () => {
-  it('affiche l_étape et le plat', () => {
-    const hote = peindre(rendreRecetteReduite({ etape: 2, total: 3, plat: 'Bol lentilles' }));
-    expect(hote.querySelector('.t')?.textContent).toBe('Étape 2/3');
-    expect(hote.querySelector('.v')?.textContent).toContain('Bol lentilles');
-  });
+// `rendreRecetteReduite` left with the recipe mode (card-stack task 6): the step, the countdown
+// and the reopening are the recipe card's, tested in `tests/card-recipe.test.ts`.
 
-  it('ajoute le décompte du minuteur le plus urgent quand il y en a un', () => {
-    const hote = peindre(rendreRecetteReduite({
-      etape: 2, total: 3, plat: 'Bol lentilles', restantS: 452,
-    }));
-    expect(hote.querySelector('.t')?.textContent).toBe('Étape 2/3 · 07:32');
-  });
-
-  it('rouvre la recette au contact', () => {
-    const hote = peindre(rendreRecetteReduite({ etape: 1, total: 2, plat: 'X' }));
-    location.hash = '';
-    hote.querySelector('.mode-bloc')!.dispatchEvent(new Event('pointerdown'));
-    expect(location.hash).toBe('#recette');
-  });
-});

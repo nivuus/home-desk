@@ -65,7 +65,47 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigSubentry
 
 from . import libelles, schema
-from .const import ERROR_SCREEN_WOULD_BECOME_INVALID, SUBENTRY_SCREEN, VERSION_CONFIG
+from .const import ERROR_SCREEN_WOULD_BECOME_INVALID, SUBENTRY_HOUSE, SUBENTRY_SCREEN, VERSION_CONFIG
+
+
+class ImportRefused(Exception):
+    """An import refusal that no single subentry's contract can see, told by a
+    translation key (`translations/*.json`, `exceptions`) and its placeholders:
+    `services.py` hands both to Home Assistant's `ServiceValidationError`, which
+    the frontend shows in the user's language. Not a `vol.Invalid`: Home
+    Assistant's voluptuous backend (probatio) gives that class a
+    `translation_key` of its own, for its own message catalog."""
+
+    def __init__(self, translation_key: str, placeholders: dict[str, str]) -> None:
+        super().__init__(translation_key, placeholders)
+        self.translation_key = translation_key
+        self.placeholders = placeholders
+
+
+def _check_appliance_rooms(house: dict, screen_names: list[str]) -> None:
+    """Every appliance's `piece` is `maison` or the `nom` of a screen of the
+    same import, compared exactly like the tablet does (`appliancesFor`): any
+    other value -- a typo, a trailing space, a room without a tablet -- is a
+    card that would show nowhere. Spans the house and the screens, like the
+    `nom` uniqueness above, so it lives in this pass and not in the contract."""
+    known = set(screen_names)
+    for position, appliance in enumerate(house["appareils"], start=1):
+        if appliance["piece"] != schema.WHOLE_HOUSE and appliance["piece"] not in known:
+            raise ImportRefused("appliance_room_unknown", {
+                "type": appliance["type"], "position": str(position),
+                "piece": appliance["piece"], "pieces": ", ".join(screen_names)})
+
+
+def screen_subentries(entry: Any) -> list[Any]:
+    """The "ecran" subentries of ENTRY, never the house one: every place
+    that means "the screens" goes through here (websocket listing and
+    resolution, name uniqueness, export, the change listener)."""
+    return [s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_SCREEN]
+
+
+def house_subentry(entry: Any) -> Any | None:
+    """The house subentry of ENTRY (at most one), or `None`."""
+    return next((s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_HOUSE), None)
 
 
 def noms_utilises(entry: Any, *, exclure: str | None = None) -> frozenset[str]:
@@ -80,8 +120,8 @@ def noms_utilises(entry: Any, *, exclure: str | None = None) -> frozenset[str]:
     of a single subentry."""
     return frozenset(
         subentry.data["nom"]
-        for subentry_id, subentry in entry.subentries.items()
-        if subentry_id != exclure and "nom" in subentry.data
+        for subentry in screen_subentries(entry)
+        if subentry.subentry_id != exclure and "nom" in subentry.data
     )
 
 
@@ -172,7 +212,7 @@ def persister_si_valide(
     return True
 
 
-def importer_ecrans(hass: Any, entry: Any, ecrans: list[tuple[str, dict]]) -> None:
+def importer_ecrans(hass: Any, entry: Any, ecrans: list[tuple[str, dict]], maison: dict | None) -> None:
     """Task 9: the SECOND legitimate write site of this module -- the BULK
     CREATION path this guard protects, for `home_desk.importer`
     (services.py). `ecrans`: a list of (title, screen data), each
@@ -189,7 +229,19 @@ def importer_ecrans(hass: Any, entry: Any, ecrans: list[tuple[str, dict]]) -> No
     refusal (brief docstring). The second builds the `ConfigSubentry`
     objects and writes only once the first has passed in full.
 
-    ENTIRELY REPLACES the current subentries of `entry` -- never a merge.
+    `maison`: the house read from the file (`{"sources": [...],
+    "appareils": [...]}`) or `None`. It is validated with
+    `schema.validate_house` in the SAME first pass as the screens (its
+    `version` is set when absent, like a screen's) and written in the SAME
+    single write. A `maison:` exported before house version 2 has no
+    `appareils` and is refused by name (`required key ... 'appareils'`):
+    re-export, or add `appareils: []` to the file. An appliance whose `piece`
+    is neither `maison` nor the `nom` of a screen of the file is refused too
+    (`_check_appliance_rooms`, an `ImportRefused`): its card would show nowhere.
+
+    ENTIRELY REPLACES the current subentries of `entry` -- screens AND house,
+    never a merge: `maison` present creates or replaces the house subentry,
+    `maison` absent leaves NO house subentry afterwards.
     It is the most honest reading of an "import" symmetrical to an "export"
     which, for its part, enumerates ALL the current screens (see
     services.py): the file is the whole truth, not a delta. It is also the
@@ -291,7 +343,23 @@ def importer_ecrans(hass: Any, entry: Any, ecrans: list[tuple[str, dict]]) -> No
         (titre, schema.valider(screen_data)) for titre, screen_data in ecrans_normalises
     ]
 
-    new_subentries: dict[str, ConfigSubentry] = {}
+    house_valide = None
+    if maison is not None:
+        house_valide = schema.validate_house({"version": schema.VERSION_MAISON, **maison})
+        _check_appliance_rooms(house_valide, [data["nom"] for _titre, data in ecrans_valides])
+
+    new_subentries: dict[str, ConfigSubentry] = {
+        subentry_id: subentry for subentry_id, subentry in entry.subentries.items()
+        if subentry.subentry_type not in (SUBENTRY_SCREEN, SUBENTRY_HOUSE)
+    }
+    if house_valide is not None:
+        house = ConfigSubentry(
+            data=MappingProxyType(house_valide),
+            subentry_type=SUBENTRY_HOUSE,
+            title=libelles.house_title(hass),
+            unique_id=None,
+        )
+        new_subentries[house.subentry_id] = house
     for titre, screen_data in ecrans_valides:
         subentry = ConfigSubentry(
             data=MappingProxyType(screen_data),
@@ -316,3 +384,13 @@ def migrate_subentry(hass: Any, entry: Any, subentry: Any, data: dict) -> None:
     1, where the tablet would be told to update an integration that is
     already current (`version_inconnue`), the wrong gesture."""
     hass.config_entries.async_update_subentry(entry, subentry, data=data)
+
+
+def persist_house_if_valid(hass: Any, entry: Any, subentry: Any, data: dict) -> None:
+    """The FOURTH legitimate write site: the house subentry
+    (`SUBENTRY_HOUSE`, maison.py). Validates the COMPLETE house list with
+    `schema.validate_house` and writes the validated value; raises
+    `vol.Invalid` and writes NOTHING otherwise. The caller turns the
+    refusal into a form error -- this module does not know which form."""
+    valide = schema.validate_house(data)
+    hass.config_entries.async_update_subentry(entry, subentry, data=valide)

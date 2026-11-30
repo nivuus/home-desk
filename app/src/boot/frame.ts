@@ -3,7 +3,8 @@
  *  PURE with respect to the screen state: reads `Etat`, the clock and the room, writes nothing. */
 import { momentDuJour, alerteActive, type Moment } from '../contexte';
 import { collecterAlertes, lastMotion } from '../alertes';
-import { resoudreSource, type SourceResolue } from '../media';
+import { resoudreSource, type DeclarationSource, type SourceResolue } from '../media';
+import { pickSource, sourcesElsewhere } from '../media-choice';
 import { modePrincipal, modulateursActifs, type ContexteModes } from '../modes';
 import { listerMinuteurs, premierSlotLibre } from '../minuteur';
 import type { ScreenState } from './state';
@@ -13,7 +14,10 @@ export type Frame = {
   maintenantMs: number;
   moment: Moment;
   alerte: ReturnType<typeof alerteActive>;
+  /** The screen's OWN sources, resolved. */
   sources: SourceResolue[];
+  /** The source the card follows: own first, else what plays elsewhere (`pickSource`). */
+  media: { source?: SourceResolue; remote: boolean };
   vuesMinuteurs: ReturnType<typeof listerMinuteurs>;
   slotLibre: boolean;
   /** The most urgent timer that is actually RUNNING, or `undefined`. `listerMinuteurs` sorts the
@@ -23,6 +27,9 @@ export type Frame = {
    *  block in `boot/home.ts`. */
   minuteurActif: ReturnType<typeof listerMinuteurs>[number] | undefined;
   ctx: ContexteModes;
+  /** The central block when the stack is empty or out of play: `alerte`, `voiture` or `defaut`
+   *  only. The cards (timer, recipe, media, cinema, vacuum, airing, car) are the stack's
+   *  (`stack/collect.ts`), since card-stack task 6. */
   mode: ReturnType<typeof modePrincipal>;
   modulateurs: ReturnType<typeof modulateursActifs>;
 };
@@ -42,7 +49,7 @@ export function computeFrame(s: ScreenState): Frame {
   //
   // Task 12 review: this block is computed BEFORE the early returns (night, whole house, tasks),
   // and no longer after. One thing depends on it that is not specific to the normal screen: the
-  // dark palette forced by the cinema mode (entering a sub-view during a film lit the screen up
+  // dark palette forced by a lit screen (`ecranAllume`; entering a sub-view during a film lit the screen up
   // again in the middle of the living room).
   const maintenantMs = maintenant.getTime();
   const alerte = alerteActive(collecterAlertes(etat, maintenantMs), lastMotion(etat), maintenantMs);
@@ -51,10 +58,13 @@ export function computeFrame(s: ScreenState): Frame {
   // are two distinct notions (see `media.ts`) and live on different sources — music can play
   // while the TV is on. `resoudreSource` returns `null` for a source neither on nor playing: what
   // remains always has something to show.
-  const sources = piece.sources
+  const resolve = (decls: DeclarationSource[]) => decls
     .map((decl) => resoudreSource(etat, decl))
     .filter((x): x is SourceResolue => x !== null);
+  const sources = resolve(piece.sources);
+  // Own sources only: a TV merely on in another room never turns this one into `cinema`.
   const ecranAllume = sources.some((x) => x.allumee);
+  const media = pickSource(sources, resolve(sourcesElsewhere(s.house.sources, piece.sources)), s.pinnedMedia?.key);
 
   const ouvertDepuis = piece.ouvrants
     .filter((id) => etat.estUtilisable(id) && etat.lire(id)!.etat === 'on')
@@ -76,11 +86,10 @@ export function computeFrame(s: ScreenState): Frame {
 
   const ctx: ContexteModes = {
     alerte: alerte !== null,
-    aspirateurEnMarche: piece.aspirateur !== undefined
-      && etat.estUtilisable(piece.aspirateur)
-      && ['cleaning', 'returning', 'error'].includes(etat.lire(piece.aspirateur)!.etat),
     ecranAllume,
-    sourceJoue: sources.some((x) => x.joue),
+    // What the card follows, own or remote (spec 2026-10-23): music in the bedroom puts the
+    // living-room tablet in `media` mode too.
+    sourceJoue: media.source !== undefined,
     ouvrantOuvertDepuisMs: ouvertDepuis.length ? Math.max(...ouvertDepuis) : 0,
     chauffageEnMarche: etat.lire('climate.radiateur')?.etat === 'heat',
     ilPleut: ['rainy', 'pouring', 'lightning-rainy', 'snowy'].includes(meteoEtat?.etat ?? ''),
@@ -101,7 +110,7 @@ export function computeFrame(s: ScreenState): Frame {
     blocDefaut: agencement.blocDefaut,
     // 2026-08-29: deduced from the declaration, never from the name of the room — the living room
     // gave up its "Ambiance" row, and it is that fact, not its identity, that gives it back the
-    // ~100 px of the second row of controls (see `combien`, `modes.ts`). A room that took up
+    // ~100 px of the second row of controls (see `combien`, `screen-budget.ts`). A room that took up
     // ambiances again tomorrow would get its former budget back without anyone having to think
     // about it.
     //
@@ -117,7 +126,7 @@ export function computeFrame(s: ScreenState): Frame {
     // itself, exactly as for `blocDefaut` and `rangeeAmbiance`.
     modes: agencement.modes,
     modulateurs: agencement.modulateurs,
-    // Final review of plan 2 (I4): `coutEcran` (`modes.ts`) charged for the four zones
+    // Final review of plan 2 (I4): `coutEcran` (`screen-budget.ts`) charged for the four zones
     // unconditionally. A zone a screen does not display does not cost its height — same origin
     // and same pattern as `modes`/`modulateurs` above. Same result on the three screens, which all
     // declare the four zones of the default (see `tests/agencement.test.ts`).
@@ -130,7 +139,7 @@ export function computeFrame(s: ScreenState): Frame {
     hauteurUtile: piece.hauteurUtile,
   };
   return {
-    maintenant, maintenantMs, moment, alerte, sources, vuesMinuteurs, slotLibre, minuteurActif,
+    maintenant, maintenantMs, moment, alerte, sources, media, vuesMinuteurs, slotLibre, minuteurActif,
     ctx, mode: modePrincipal(ctx), modulateurs: modulateursActifs(ctx),
   };
 }

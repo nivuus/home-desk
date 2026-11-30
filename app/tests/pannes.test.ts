@@ -18,7 +18,7 @@ import { Etat } from '../src/etat';
 import { ligneSynthese } from '../src/rendu/corps';
 import { startWithScreen, type ConnexionLike } from '../src/demarrage';
 import { Connexion } from '../src/connexion';
-import type { Ecran } from '../src/ecran';
+import type { Ecran } from '../src/screen-types';
 import type { EvenementEtat } from '../src/connexion';
 import { vider } from './aides';
 
@@ -87,6 +87,7 @@ function connexionAvecSilence() {
     appelerService: vi.fn(),
     surSilence: (cb) => { cbSilence = cb; },
     listerTaches: async () => [],
+    jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
     abonner: () => {},
   };
@@ -147,10 +148,10 @@ describe('grisage apres silence (brief tache 9, etape 3)', () => {
         maintenant: () => new Date(),
       });
 
-      emettre({ entity_id: 'lock.aqara_smart_lock_u200_lite', state: 'unlocked', attributes: {} });
+      emettre({ entity_id: 'binary_sensor.eversweet_3_pro_uvc_niveau_d_eau', state: 'on', attributes: {} });
       emettre({ entity_id: 'binary_sensor.capteur_humain', state: 'on', attributes: {} });
       await vider();
-      expect(racine.querySelector('.alerte')?.textContent).toContain('Porte déverrouillée');
+      expect(racine.querySelector('.alerte')?.textContent).toContain('Fontaine de Soraya à remplir');
 
       declencherSilence(30_001);
       // Cf. commentaire du test au-dessus : le clone de sortie de `.alerte` (moteur de mouvement)
@@ -271,6 +272,7 @@ describe('vue Taches hors ligne (tache 18, meme regle que Toute la maison)', () 
       appelerService,
       surSilence: (cb) => { cbSilence = cb; },
       listerTaches: async () => [{ uid: 'u1', texte: 'Changer une pile' }],
+      jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
     };
@@ -394,7 +396,7 @@ describe('reconnexion interne cassee (jeton de rafraichissement revoque apres un
 });
 
 // Revue tâche 15, mineur M4 : le mode média ampute la grille de commandes (2 au lieu de 4,
-// `ordreCommandes`/`combien`, `modes.ts`) parce que la carte média est deux fois plus haute que
+// `ordreCommandes`/`combien`, `screen-budget.ts`) parce que la carte média est deux fois plus haute que
 // les prévisions qu'elle remplace. Mais sous `horsLigne`, ce n'est PAS la carte média qui occupe
 // le bloc central — c'est `rendreHorsLigne()`, du gabarit d'une alerte, moitié moins haut. La
 // grille restait pourtant amputée : l'écran perdait Porte et Rideau et gagnait ~90 px de blanc,

@@ -1,0 +1,33 @@
+/* The media card (`rendu/media.ts`), redesigned on 2026-10-24 (spec 2026-10-23, "piste C"):
+   its own rows only. The frame — size, padding, header, tone boxes, discs, poster layer — is the
+   shared card frame's (`cards.css`); the media card's root carries `.carte.media`.
+
+   COLOURS. Each colour is a `--mc-*` custom property set on the card ONLY when the poster's tones
+   are ready (`tones.ts`, `rendu/poster-sampler.ts`); each `var()` below falls back on the theme,
+   which is the pending / unreadable / no-poster card. Never a gradient on any surface here: a
+   gradient bands on the 6-bit panels of the Fire 7 tablets. */
+
+/* Progress: an 8 px bar with a visible track, elapsed time left, remaining time right. The fill
+   is a child sized by `--progression` (set on `.media-progression`, moved by the
+   one-second tick), never a gradient stop. */
+.media-barre { height: 8px; border-radius: 4px; overflow: hidden;
+  background: var(--mc-secondary, var(--md-surface-container-highest)); }
+.media-barre-plein { height: 100%; width: calc(var(--progression, 0) * 100%); border-radius: 4px;
+  background: var(--mc-primary, var(--md-primary)); }
+.media-temps { display: flex; justify-content: space-between; margin-top: 4px;
+  font-size: 12px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+/* Volume: `−` and `+` discs (`.disque`, `cards.css`) at the edges of three fixed columns, like the
+   transport slots below them, the level written large over a thin gauge. A press repeats while
+   held (`rendu/media-volume.ts`): `touch-action: none` keeps the browser from turning a held
+   finger into a scroll and cancelling the pointer. */
+.media-volume { display: grid; grid-template-columns: 62px 1fr 62px; align-items: center;
+  column-gap: 8px; }
+.media-pas { font-size: 30px; font-weight: 600; touch-action: none; }
+.media-niveau { min-width: 0; }
+.media .media-niveau-texte { margin-inline: auto; font-size: 24px; font-weight: 700;
+  line-height: 1.2; font-variant-numeric: tabular-nums; }
+.media-jauge { height: 6px; border-radius: 3px; margin: 4px 12px 0; overflow: hidden;
+  background: var(--mc-secondary, var(--md-surface-container-highest)); }
+.media-jauge-plein { height: 100%; width: calc(var(--niveau, 0) * 100%); border-radius: 3px;
+  background: var(--mc-primary, var(--md-primary)); }
