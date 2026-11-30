@@ -26,6 +26,24 @@
         ],
         "createdAt": "2026-10-23T22:26:28.837Z",
         "reason": "agent: the match is a test name string asserting the card never renders an <img>, no markup"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          ".superpowers/brainstorm/1450531-1792835174/content/cartes-vocabulaire.html"
+        ],
+        "createdAt": "2026-10-24T09:47:26.043Z",
+        "reason": "Claude: brainstorm mockup; scanner composes card text over the .tab background (#eef2f3) and misses the absolutely positioned .bg layer each card paints behind its text"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          ".superpowers/brainstorm/1516604-1792835313/content/cartes-milieu-libre.html"
+        ],
+        "createdAt": "2026-10-24T09:52:37.911Z",
+        "reason": "Claude: brainstorm mockup; scanner composes card text over the .tab background and misses the absolutely positioned .bg layer behind it"
       }
     ]
   }
