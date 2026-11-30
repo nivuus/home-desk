@@ -44,7 +44,8 @@ function touchscreen(cdp) {
 
 const PAUSE = '.actions .bouton.primaire';
 const NEXT = '.actions .bouton >> nth=2';
-const PLUS = '.media-pas >> nth=1';
+/** The media card's volume bar: a contact on it is its own (`OWN_GESTURE_ATTR`), never a swipe. */
+const VOLUME = '.media-vol-piste';
 const CAMERA = '.actions .bouton[aria-label="Caméra"]';
 /** Past the camera's hold delay (`CAMERA_HOLD`, 300 ms), with room for a slow CI. */
 const HOLD_MS = 700;
@@ -111,21 +112,22 @@ export const SCENARIOS = [
   { what: 'a phantom pointerdown on the pause button during a swipe from the title fires nothing',
     run: swipeWithPhantom('.carte .titre', PAUSE), contacts: 2,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 1 },
-  { what: 'a phantom pointerdown on a volume stepper during a swipe from the next button fires nothing',
-    run: swipeWithPhantom(NEXT, PLUS), contacts: 2,
+  { what: 'a phantom pointerdown on the volume bar during a swipe from the next button fires nothing',
+    run: swipeWithPhantom(NEXT, VOLUME), contacts: 2,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 1 },
   { what: 'a swipe that starts on the pause button does not fire it',
     run: swipeFrom(PAUSE), contacts: 1,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 1 },
-  { what: 'a swipe that starts on a volume stepper does not step',
-    run: swipeFrom(PLUS), contacts: 1,
-    expected: (log) => acts(log).length === 0 && swipes(log).length === 1 },
+  { what: 'a slide that starts on the volume bar sets the volume and never swipes the card',
+    run: swipeFrom(VOLUME), contacts: 1,
+    expected: (log) => acts(log).length > 0 && acts(log).every((a) => a === 'media_player.volume_set')
+      && swipes(log).length === 0 },
   { what: `a tap on the pause button that slides ${TAP_SLIDE_PX} px fires it exactly once`,
     run: tapOn(PAUSE), contacts: 1,
     expected: (log) => acts(log).length === 1 && swipes(log).length === 0 },
-  { what: `a tap on a volume stepper that slides ${TAP_SLIDE_PX} px steps exactly once`,
-    run: tapOn(PLUS), contacts: 1,
-    expected: (log) => acts(log).length === 1 && swipes(log).length === 0 },
+  { what: `a tap on the volume bar that slides ${TAP_SLIDE_PX} px changes nothing`,
+    run: tapOn(VOLUME), contacts: 1,
+    expected: (log) => acts(log).length === 0 && swipes(log).length === 0 },
   { what: 'holding the printer\'s camera button shows the camera over the 264 px card; lifting hides it',
     card: ['imprimante', 'camera'], run: holdCamera, contacts: 1,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 0

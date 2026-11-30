@@ -17,17 +17,27 @@
 .media-temps { display: flex; justify-content: space-between; margin-top: 4px;
   font-size: 12px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
 
-/* Volume: `−` and `+` discs (`.disque`, `cards.css`) at the edges of three fixed columns, like the
-   transport slots below them, the level written large over a thin gauge. A press repeats while
-   held (`rendu/media-volume.ts`): `touch-action: none` keeps the browser from turning a held
-   finger into a scroll and cancelling the pointer. */
-.media-volume { display: grid; grid-template-columns: 62px 1fr 62px; align-items: center;
-  column-gap: 8px; }
-.media-pas { font-size: 30px; font-weight: 600; touch-action: none; }
-.media-niveau { min-width: 0; }
-.media .media-niveau-texte { margin-inline: auto; font-size: 24px; font-weight: 700;
-  line-height: 1.2; font-variant-numeric: tabular-nums; }
-.media-jauge { height: 6px; border-radius: 3px; margin: 4px 12px 0; overflow: hidden;
-  background: var(--mc-secondary, var(--md-surface-container-highest)); }
-.media-jauge-plein { height: 100%; width: calc(var(--niveau, 0) * 100%); border-radius: 3px;
+/* Volume: a speaker, a thin bar the finger slides (`rendu/media-volume.ts`), the level on the
+   right. The track is the touch target — 44 px tall, its whole width the full scale — and draws
+   only an 8 px line (`::before`), the fill up to the thumb's centre and a 20 px thumb, all placed
+   by `--niveau` (set on `.media-volume`). The thumb travels inside the track (`100% - 20px`), so
+   it never overhangs at 0 or 100 %. `touch-action: none` keeps the browser from turning the
+   slide into a scroll and cancelling the pointer. A step-only player draws the bare line: no
+   fill, no thumb, no level. The row stays unpositioned: the level is a tone box, measured
+   through the offset chain up to `.carte` (`cards.css`). No transition: the level follows the
+   finger. */
+.media-volume { display: flex; align-items: center; column-gap: 12px; min-height: 44px; }
+.media-vol-icone { flex: none; display: flex; }
+.media-vol-piste { flex: 1; min-width: 0; align-self: stretch; min-height: 44px; position: relative;
+  touch-action: none; }
+.media-vol-piste::before, .media-vol-plein { content: ""; position: absolute; left: 0; top: 50%;
+  height: 8px; margin-top: -4px; border-radius: 4px; }
+.media-vol-piste::before { right: 0; background: var(--mc-secondary, var(--md-surface-container-highest)); }
+.media-vol-plein { width: calc(10px + var(--niveau, 0) * (100% - 20px));
   background: var(--mc-primary, var(--md-primary)); }
+.media-vol-pouce { position: absolute; top: 50%; left: calc(var(--niveau, 0) * (100% - 20px));
+  width: 20px; height: 20px; margin-top: -10px; border-radius: 50%;
+  background: var(--mc-primary, var(--md-primary)); }
+/* `min-width` and `end`: the track keeps its width from 0 to 100 %. */
+.media .media-niveau-texte { flex: none; min-width: 3em; text-align: end; font-size: 16px;
+  font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }

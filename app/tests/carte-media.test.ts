@@ -114,17 +114,16 @@ describe('media card — layout', () => {
     expect(c.querySelector('.media-volume')).toBeNull();
   });
 
-  it('step-only volume shows no level', () => {
+  it('step-only volume shows no level: a bare track', () => {
     const c = rendre({ ...BASE, volume: { entite: 'media_player.tv', parPas: true } });
-    expect(c.querySelector('.media-niveau')).toBeNull();
-    expect(c.querySelector('.media-jauge')).toBeNull();
-    expect(Array.from(c.querySelectorAll('.media-pas')).map((p) => p.getAttribute('data-mvt')))
-      .toEqual(['detail:volume-moins', 'detail:volume-plus']);
+    expect(c.querySelector('.media-vol-piste')).not.toBeNull();
+    expect(c.querySelector('.media-niveau-texte, .media-vol-plein, .media-vol-pouce')).toBeNull();
   });
 
-  it('a known level is written large over its gauge', () => {
+  it('a known level fills the bar and is written beside it', () => {
     const c = rendre(BASE);
     expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('40 %');
+    expect(c.querySelector('.media-vol-piste .media-vol-pouce')).not.toBeNull();
     expect(c.querySelector<HTMLElement>('.media-volume')!.style.getPropertyValue('--niveau')).toBe('0.4');
   });
 
@@ -261,6 +260,8 @@ describe('media card — progress', () => {
 
 /** Card buttons act on release (`cardPress`, `stack/swipe.ts`). */
 const tap = (b: Element) => { b.dispatchEvent(new Event('pointerdown')); b.dispatchEvent(new Event('pointerup')); };
+/** A finger on a bar (`slideBar`, `stack/slide-bar.ts`): only its horizontal travel counts. */
+const slide = (type: string, x: number) => new PointerEvent(type, { clientX: x, clientY: 50, pointerId: 1, bubbles: true });
 
 describe('media card — actions', () => {
   it('pause on a remote source pins it', () => {
@@ -281,31 +282,35 @@ describe('media card — actions', () => {
     expect(pin).not.toHaveBeenCalled();
   });
 
-  it('+ sets the volume 5 % higher and shows it at once', () => {
+  it('sliding the volume bar sets the level and shows it at once', () => {
     vi.useFakeTimers();
     const act = vi.fn();
     brancherMedia(act, vi.fn(), () => rendre(BASE));
     const c = rendre(BASE);
-    const plus = c.querySelector('[data-mvt="detail:volume-plus"]')!;
-    tap(plus);
+    const piste = c.querySelector<HTMLElement>('.media-vol-piste')!;
+    piste.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    piste.dispatchEvent(slide('pointerdown', 100));
+    piste.dispatchEvent(slide('pointermove', 120));   // 1/20 of the width: one 5 % step
     expect(act).toHaveBeenCalledWith('media_player', 'volume_set', 'media_player.philips',
       { volume_level: 0.45 });
     expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('45 %');
     expect(c.querySelector<HTMLElement>('.media-volume')!.style.getPropertyValue('--niveau')).toBe('0.45');
-    // A second press steps from the optimistic level, not from the stale HA one.
-    tap(plus);
-    expect(act).toHaveBeenLastCalledWith('media_player', 'volume_set', 'media_player.philips',
-      { volume_level: 0.5 });
+    piste.dispatchEvent(slide('pointerup', 120));
+    expect(act).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(PENDING_MS);   // let the optimistic level expire for the other tests
     vi.useRealTimers();
   });
 
-  it('step-only volume calls volume_up / volume_down', () => {
+  it('step-only volume: sliding the bar calls volume_up / volume_down', () => {
     const act = vi.fn();
     brancherMedia(act, vi.fn());
     const c = rendre({ ...BASE, volume: { entite: 'media_player.tv', parPas: true } });
-    tap(c.querySelector('[data-mvt="detail:volume-moins"]')!);
-    expect(act).toHaveBeenCalledWith('media_player', 'volume_down', 'media_player.tv');
+    const piste = c.querySelector<HTMLElement>('.media-vol-piste')!;
+    piste.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    piste.dispatchEvent(slide('pointerdown', 100));
+    piste.dispatchEvent(slide('pointermove', 80));
+    piste.dispatchEvent(slide('pointerup', 80));
+    expect(act.mock.calls).toEqual([['media_player', 'volume_down', 'media_player.tv']]);
   });
 });
 

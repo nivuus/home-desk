@@ -54,7 +54,11 @@ const TEXTS = {
   latin: { piece: 'Chambre',
     title: 'Un titre de chanson assez long pour tenir sur deux lignes entieres de la carte',
     artist: 'Un artiste au nom lui aussi passablement long' },
-  cjk: { piece: "Chambre d'amis du deuxieme etage, cote jardin, au fond du couloir",
+  // A room name several label lines long once wrapped: the counter-proof below lets the label
+  // wrap, and its growth must exceed whatever room the middle zone leaves (the volume bar of
+  // 2026-11-30 freed 18 px, which a two-line label no longer used up).
+  cjk: { piece: "Chambre d'amis du deuxieme etage, cote jardin, au fond du couloir, "
+      + "derriere la buanderie, juste avant l'escalier qui descend a la cave voutee",
     title: '夜に駆ける — 二行に収まらないほど長い曲名をここに書いて、カードの高さを確かめる',
     artist: '坂本龍一と東京フィルハーモニー交響楽団' },
 };

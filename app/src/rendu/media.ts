@@ -3,8 +3,8 @@
  *
  *  It renders in the shared card frame (`card-frame.ts`): header `EN COURS · <room>`, title (two
  *  lines at most), subtitle; in the middle zone an 8 px progress bar with elapsed and remaining
- *  times, then the volume row (`−`, level, `+`); the transport (previous, play/pause as the
- *  primary disc, next) in the frame's three button slots. A row without data is not rendered and
+ *  times, then the volume row (speaker, a bar the finger slides, level); the transport
+ *  (previous, play/pause as the primary disc, next) in the frame's three button slots. A row without data is not rendered and
  *  a transport button the player cannot honour leaves its slot empty: the card keeps its size,
  *  it never shows an empty box or a dead button.
  *
@@ -28,7 +28,7 @@ let agir: (domaine: string, service: string, entite: string, donnees?: Record<st
 /** Pins a remote source (by `sourceKey`) so that pausing it from here keeps the card on screen
  *  (`pickSource`, `media-choice.ts`). */
 let epingler: (key: string) => void = () => {};
-/** Repaints the screen (`dessiner`): the volume row shows a pressed level through a render,
+/** Repaints the screen (`dessiner`): the volume row shows a slid level through a render,
  *  never by writing outside lit (`rendu/media-volume.ts`). */
 let repeindre: () => void = () => {};
 export function brancherMedia(fn: typeof agir, pin: (key: string) => void, repaint: () => void = () => {}) {
