@@ -67,6 +67,21 @@ describe('card frame — anatomy', () => {
     }
   });
 
+  // The media card states its title as its motion state: its poster arriving, or its tones
+  // becoming ready, under the same title changed nothing the engine compares — the picture popped
+  // in at once, with no crossing.
+  it('the motion state changes with the background actually drawn', () => {
+    const avecImage = { ...BASE, motion: { block: 'bloc:media', state: 'Pâtes' },
+      background: { kind: 'image' as const, url: '/affiche.jpg' } };
+    render(renderCardFrame({ ...avecImage, tones: { status: 'pending' } } as CardFrame), hote);
+    const enAttente = carte().dataset.mvtEtat;
+    render(renderCardFrame({ ...avecImage, tones: READY } as CardFrame), hote);
+    expect(carte().querySelector('.carte-image')).not.toBeNull();
+    expect(carte().dataset.mvtEtat).not.toBe(enAttente);
+    render(renderCardFrame({ ...avecImage, background: { kind: 'image', url: '/autre.jpg' }, tones: READY } as CardFrame), hote);
+    expect(carte().dataset.mvtEtat).not.toBe(enAttente);
+  });
+
   it('motion keys are carried when given, absent otherwise', () => {
     render(renderCardFrame({ ...BASE, motion: { block: 'bloc:essai', state: 'Pâtes', subtitle: 'detail:essai-sous' },
       buttons: [undefined, { ...PLAY, mvt: 'detail:essai-lecture' }, undefined] }), hote);
