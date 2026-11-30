@@ -87,6 +87,7 @@ function connexionAvecSilence() {
     appelerService: vi.fn(),
     surSilence: (cb) => { cbSilence = cb; },
     listerTaches: async () => [],
+    jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
     abonner: () => {},
   };
@@ -147,10 +148,10 @@ describe('grisage apres silence (brief tache 9, etape 3)', () => {
         maintenant: () => new Date(),
       });
 
-      emettre({ entity_id: 'lock.aqara_smart_lock_u200_lite', state: 'unlocked', attributes: {} });
+      emettre({ entity_id: 'binary_sensor.eversweet_3_pro_uvc_niveau_d_eau', state: 'on', attributes: {} });
       emettre({ entity_id: 'binary_sensor.capteur_humain', state: 'on', attributes: {} });
       await vider();
-      expect(racine.querySelector('.alerte')?.textContent).toContain('Porte déverrouillée');
+      expect(racine.querySelector('.alerte')?.textContent).toContain('Fontaine de Soraya à remplir');
 
       declencherSilence(30_001);
       // Cf. commentaire du test au-dessus : le clone de sortie de `.alerte` (moteur de mouvement)
@@ -271,6 +272,7 @@ describe('vue Taches hors ligne (tache 18, meme regle que Toute la maison)', () 
       appelerService,
       surSilence: (cb) => { cbSilence = cb; },
       listerTaches: async () => [{ uid: 'u1', texte: 'Changer une pile' }],
+      jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
     };
