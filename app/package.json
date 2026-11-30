@@ -6,11 +6,13 @@
     "jetons": "node scripts/generer-jetons.mjs > src/styles/jetons.css",
     "build": "npm run jetons && rollup -c && npm run assets && node scripts/generer-pages.mjs && npm run contrats && node scripts/versionner.mjs",
     "test": "vitest run",
+    "test:motion": "playwright test",
     "assets": "node scripts/copier-assets.mjs",
     "contrats": "node scripts/generer-contrats.mjs"
   },
   "devDependencies": {
     "@material/material-color-utilities": "0.4.0",
+    "@playwright/test": "1.60.0",
     "@rollup/plugin-json": "^6.1.0",
     "@rollup/plugin-node-resolve": "^15.2.3",
     "@rollup/plugin-terser": "^0.4.4",
