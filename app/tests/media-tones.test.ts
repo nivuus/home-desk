@@ -93,11 +93,16 @@ describe('imageToPaint', () => {
     expect(minuteurFn).not.toHaveBeenCalled();
   });
 
-  it('a new image that cannot be read paints the theme card, as before', () => {
+  // Formerly the theme card for one paint, then `plain` on the next: `afterCardPaint` recorded the
+  // unreadable image as the card's own and asked a repaint. Now `plain` at once, and it stays.
+  it('a new image that cannot be read replacing an earlier one: plain, at once and after', () => {
     for (const status of ['failed', 'unreadable']) {
       byUrl({ [OLD]: READY, [NEW]: { status } });
-      expect(imageToPaint(KEY, NEW, { key: KEY, url: OLD, spec: SPEC }, PLAIN))
-        .toEqual({ background: { kind: 'image', url: NEW }, tones: { status } });
+      const { s } = screen(card());
+      s.measuredCard = { key: KEY, url: OLD, spec: SPEC };
+      expect(imageToPaint(KEY, NEW, s.measuredCard, PLAIN)).toBe(PLAIN);
+      afterPlainCardPaint(s, KEY);
+      expect(imageToPaint(KEY, NEW, s.measuredCard, PLAIN)).toBe(PLAIN);
     }
   });
 
