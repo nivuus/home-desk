@@ -68,13 +68,12 @@ function connexionFactice(): ConnexionLike {
   return {
     connecter: () => Promise.resolve(),
     prete: () => Promise.resolve(),
-    surChangement: (_cb: (e: EvenementEtat) => void) => {},
+    followEntities: () => {}, surChangement: (_cb: (e: EvenementEtat) => void) => {},
     appelerService: vi.fn(),
     // Depuis la tâche 9, `ConnexionLike` porte aussi `surSilence` : aucun des tests de ce
     // fichier ne teste le grisage, donc pas besoin de faire autre chose que satisfaire le type.
     surSilence: (_cb: (ms: number) => void) => {},
     listerTaches: async () => [],
-    jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
     abonner: () => {},
   };
@@ -511,11 +510,10 @@ describe('navigation (nuit / toute la maison)', () => {
         createConnection: () => ({
           connecter: () => Promise.resolve(),
           prete: () => Promise.resolve(),
-          surChangement: (cb) => { emettre = cb; },
+          followEntities: () => {}, surChangement: (cb) => { emettre = cb; },
           appelerService: vi.fn(),
           surSilence: (_cb: (ms: number) => void) => {},
           listerTaches: async () => [],
-          jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
         }),
@@ -619,7 +617,9 @@ describe('vue recette (#recette)', () => {
   };
   /** Les commandes `home_stock/*` réellement parties, dans l'ordre. */
   const envoyees = (m: { envoyerCommande: { mock: { calls: unknown[][] } } }) =>
-    m.envoyerCommande.mock.calls.map((c) => c[0] as Record<string, unknown>);
+    m.envoyerCommande.mock.calls.map((c) => c[0] as Record<string, unknown>)
+      // The weather and calendar loaders share the same channel (`call_service`), not this view.
+      .filter((c) => String(c.type).startsWith('home_stock/'));
 
   it('affiche le repas suivant sur l accueil et l ouvre au contact', async () => {
     const m = await monterCuisine();

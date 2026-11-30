@@ -6,7 +6,7 @@ import type { Frame } from '../boot/frame';
 import type { ScreenState } from '../boot/state';
 import type { CardFrame } from '../rendu/card-frame';
 import { ligneEtape } from '../rendu/defaut';
-import { etapeSource } from '../rendu/recette';
+import { etapeSource } from '../rendu/recette-scinder';
 import type { Card } from '../stack/types';
 import { S } from './strings';
 
@@ -22,11 +22,11 @@ export function frame(card: Card, f: Frame, s: ScreenState): CardFrame {
   });
   return {
     key: card.key,
-    label: S.recipe,
-    title: s.platRecette || S.recipeFallback,
+    label: S().recipe,
+    title: s.platRecette || S().recipeFallback,
     middle: html`<div class="recette-etape">${line}</div>`,
     buttons: [undefined,
-      { icon: 'book', label: S.recipeOpen, primary: true, act: () => { location.hash = '#recette'; } },
+      { icon: 'book', label: S().recipeOpen, primary: true, act: () => { location.hash = '#recette'; } },
       undefined],
     background: { kind: 'solid', token: 'neutral' },
     motion: { block: 'bloc:recette' },

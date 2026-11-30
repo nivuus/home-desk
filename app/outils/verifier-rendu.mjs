@@ -325,7 +325,7 @@ function recetteEssaiLongue() {
   // Le tag de minuteur est posé AU MILIEU du premier `<p>`, le cas de PRODUCTION (round 1 de cette
   // tâche le plaçait ENTRE deux `<p>` pour contourner un défaut alors présent dans `reScinder`, qui
   // recomposait du HTML déjà peint — corrigé depuis : `reScinder` repart désormais toujours de la
-  // SOURCE (`decouperEnUnites`, `rendu/recette.ts`), un tag survit à la coupe quelle que soit sa
+  // SOURCE (`decouperEnUnites`, `rendu/recette-scinder.ts`), un tag survit à la coupe quelle que soit sa
   // position. Contourner le cas de production ne mesurait plus le cas réel ni l'interlignage autour
   // du bouton — exactement ce que cette mesure doit prouver.
   const page =
@@ -1778,7 +1778,7 @@ async function verifierPagesReelles(nav, { deploye = false } = {}) {
             : vue.recetteEssai === 'brute-reelle' ? recetteEssaiBruteReelle()
             : recetteEssaiLongue();
           await page.evaluate((r) => window.__injecterRecette?.(r), recette);
-          // Laisse `reScinder` (mesure DOM réelle, `rendu/recette.ts`) rejouer sa propre peinture
+          // Laisse `reScinder` (mesure DOM réelle, `rendu/recette-scinder.ts`) rejouer sa propre peinture
           // avant de mesurer — c'est exactement ce que cette vue existe pour prouver.
           await page.waitForTimeout(300);
           // Le vrai capteur de repas a pu conclure, avant que cette injection n'arrive, qu'il n'y

@@ -27,7 +27,7 @@ import { enterPantry } from './pantry';
 import { offersVacuumChoice, openVacuumChoice, wireVacuumView } from './vacuum';
 import { poserPointsInjection } from './test-hooks';
 import { subscribeSnoozes } from '../stack/snooze';
-import type { Jetons } from '../connexion';
+import type { Jetons } from '../jetons';
 import type { ScreenState } from './state';
 
 export function wireScreen(s: ScreenState, jetons: Jetons): void {
@@ -78,6 +78,15 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
     }
   });
   s.etat.surMaj(s.dessiner);
+  // The tablet follows the entities its screen reads, never the whole house (performance P-5).
+  s.etat.onRequest((ids) => s.cx.followEntities(ids));
+  // The two entities the callback above reacts to, whether or not a paint reads them.
+  s.etat.follow(CAPTEUR_REPAS, ...(rechargerSurEtatEntretien ? [ENTITE_ENTRETIEN] : []));
+  // `dessiner()` paints nothing while the document is hidden; coming back paints once, and only
+  // if a paint was actually skipped.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && s.paintSkippedWhileHidden) s.dessiner();
+  });
   // "Plus tard" is shared by every tablet: the set comes from the integration, its own presses
   // included, and a displayed card that leaves gives way through the stack's usual `followStack`.
   subscribeSnoozes(s.cx, (keys) => { s.snoozed = keys; s.dessiner(); },

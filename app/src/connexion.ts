@@ -2,14 +2,34 @@
  *  frontend's localStorage: no token is ever written to a file or into a URL — /local/ is served
  *  WITHOUT authentication. */
 import { intervalFnParDefaut, minuteurFnParDefaut } from './minuteurs';
-
-export type Jetons = {
-  access_token: string; refresh_token: string; expires: number; clientId: string;
-};
+import { doitRafraichir, rafraichir, type Jetons } from './jetons';
 
 export type EvenementEtat = {
   entity_id: string; state: string; attributes: Record<string, unknown>;
+  /** When the STATE last changed, as Home Assistant reports it (ISO 8601). Carried by every state
+   *  Home Assistant sends; absent from states the page makes up itself. */
+  last_changed?: string;
+  /** The entity left Home Assistant (`r` of `subscribe_entities`). */
+  removed?: true;
 };
+
+/** Home Assistant's own rule for an entity id (`VALID_ENTITY_ID`, `homeassistant/core.py`). The
+ *  `entity_ids` of `subscribe_entities` go through it (`cv.entity_ids`), and ONE malformed id
+ *  refuses the whole command: an id that breaks it can never have a state, so it is not sent. */
+const ENTITY_ID = /^(?!.+__)(?!_)[\da-z_]+(?<!_)\.(?!_)[\da-z_]+(?<!_)$/;
+
+/** Without any message for this long, the socket is asked for a `pong`: the silence watch must
+ *  measure the link, not how busy the house is, now that only the screen's entities arrive. */
+const PROBE_MS = 10_000;
+
+/** A state as `subscribe_entities` compresses it (`as_compressed_state`, Home Assistant core):
+ *  `s` state, `a` attributes, `lc` last changed (epoch seconds). */
+type CompressedState = { s: string; a?: Record<string, unknown>; lc?: number };
+/** A change: what is added or replaced (`+`), and the attribute keys removed (`-`). */
+type CompressedDiff = { '+'?: { s?: string; a?: Record<string, unknown>; lc?: number }; '-'?: { a?: string[] } };
+type EntitiesUpdate = { a?: Record<string, CompressedState>; c?: Record<string, CompressedDiff>; r?: string[] };
+
+const isoFrom = (secondes: number): string => new Date(secondes * 1000).toISOString();
 
 /** A refusal from Home Assistant, with ITS CODE.
  *
@@ -35,45 +55,6 @@ export class RefusHA extends Error {
  *  above any real latency on the house network (the HA server is also the access point), well
  *  below the patience of whoever walks past a wall screen. */
 const DELAI_COMMANDE_MS = 15_000;
-
-const MARGE_MS = 5 * 60_000;
-
-export function lireJetons(stockage: Storage): Jetons | null {
-  try {
-    const brut = stockage.getItem('hassTokens');
-    if (!brut) return null;
-    const j = JSON.parse(brut);
-    return j && j.access_token ? j : null;
-  } catch {
-    return null;   // storage emptied or corrupt: a session will be asked for again
-  }
-}
-
-/** The access token expires in 30 minutes. Without a refresh, a wall screen dies silently after
- *  half an hour. */
-export function doitRafraichir(j: Jetons, maintenant: number): boolean {
-  return maintenant >= j.expires - MARGE_MS;
-}
-
-export async function rafraichir(
-  j: Jetons, fetchFn: typeof fetch, maintenant: number,
-): Promise<Jetons> {
-  const corps = new URLSearchParams({
-    grant_type: 'refresh_token', refresh_token: j.refresh_token, client_id: j.clientId,
-  });
-  const rep = await fetchFn('/auth/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: corps,
-  });
-  if (!rep.ok) throw new Error(`Rafraîchissement refusé : ${rep.status}`);
-  const d = await rep.json();
-  return {
-    ...j,
-    access_token: d.access_token,
-    expires: maintenant + d.expires_in * 1000,
-  };
-}
 
 export function delaiReconnexion(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 30000);
@@ -118,12 +99,19 @@ export class Connexion {
    *  anything but `auth` before that, so a subscription registered in the meantime waits for
    *  `auth_ok`, which sends it. */
   private authentifiee = false;
-  /** Has the initial snapshot (`get_states`) already been requested on the current socket?
-   *
-   *  Used by `surChangement`: a subscriber registered AFTER `auth_ok` missed that snapshot, which
-   *  was distributed to an empty callback list and lost without any error. Reset to `false` on
-   *  every socket opening, so that a reconnection starts again from the right state. */
-  private etatsDemandes = false;
+  /** The entities this page follows (`followEntities`): the ids the screen has asked about. Only
+   *  these are subscribed to (`subscribe_entities` with `entity_ids`), never the whole house: a
+   *  wall tablet with ~130 MB free used to receive, parse and keep every `state_changed` of the
+   *  installation (~1 700 entities), and a full `get_states` after every Wi-Fi drop. */
+  private followed = new Set<string>();
+  /** The `id`s of the `subscribe_entities` requests sent on the CURRENT socket. */
+  private entitySubscriptions = new Set<number>();
+  /** The last state of each followed entity, kept to apply the changes Home Assistant sends as
+   *  differences, and to hand a late subscriber what it missed (`surChangement`). */
+  private followedStates = new Map<string, EvenementEtat>();
+  /** The subscription sent at `auth_ok` with every followed entity: its first message is the
+   *  complete picture, and an entity the cache holds that it does not name left meanwhile. */
+  private fullSubscription: number | null = null;
   /** Resolved on the first `auth_ok`, NEVER put back to pending on reconnection.
    *
    *  `prete()` answers "can a command be sent?" for the FIRST command, the startup one — the only
@@ -149,12 +137,14 @@ export class Connexion {
    *  guard, each reconnection stacked one more `setInterval` — fatal on a tablet with 130 MB
    *  free that regularly drops off the Wi-Fi. */
   private silenceArme = false;
+  /** The attempt in progress (token refresh, then socket creation), returned to every caller
+   *  that arrives meanwhile: two overlapping calls must never open two sockets. */
+  private ouverture: Promise<void> | null = null;
+  /** A retry timer is pending: every failure — a socket that closes, an attempt that throws —
+   *  goes through `reconnecter()`, and without this guard each one started a chain of its own. */
+  private reconnexionPrevue = false;
   /** Same once-only guard as `silenceArme`, for the page visibility listener. */
   private repriseArmee = false;
-  /** The refresh in flight, shared by every caller of `jetonValide` until it settles. Home
-   *  Assistant accepts concurrent uses of one refresh token, but two refreshes racing would each
-   *  write a different access token back to storage, the last one winning by chance. */
-  private rafraichissement: Promise<Jetons> | null = null;
   private readonly deps: DependancesConnexion;
 
   constructor(jetons: Jetons, deps: Partial<DependancesConnexion> = {}) {
@@ -180,14 +170,24 @@ export class Connexion {
    *  configuration, and only mounts the body afterwards) — same contract as `abonner` just
    *  below.
    *
-   *  The catch-up is not a convenience: without it, a subscriber registered after `auth_ok` only
-   *  receives the `state_changed` events, hence only the entities that CHANGE. All the others —
-   *  a hood that is off, a still curtain, the weather, `sun.sun` — NEVER resolve. That is the
-   *  defect that made step 5 of the 2026-09-14 production rollout fail: the tablet rendered its
-   *  structure and not a single state. */
+   *  The catch-up is not a convenience: without it, a subscriber registered late only receives
+   *  the entities that CHANGE. All the others — a hood that is off, a still curtain, the weather,
+   *  `sun.sun` — NEVER resolve. That is the defect that made step 5 of the 2026-09-14 production
+   *  rollout fail: the tablet rendered its structure and not a single state. It is handed the
+   *  states already received, from the cache, without asking Home Assistant again. */
   surChangement(cb: (e: EvenementEtat) => void) {
     this.rappelsEtat.push(cb);
-    if (this.etatsDemandes) this.demanderEtats();
+    for (const e of this.followedStates.values()) cb(e);
+  }
+
+  /** Follows these entities from now on: Home Assistant sends their current state, then every
+   *  change of theirs, and nothing of any other entity. Callable before `connecter()`; the ids
+   *  already followed are not sent again, and a reconnection subscribes to all of them at once. */
+  followEntities(ids: Iterable<string>) {
+    const added = [...ids].filter((id) => ENTITY_ID.test(id) && !this.followed.has(id));
+    if (added.length === 0) return;
+    for (const id of added) this.followed.add(id);
+    if (this.authentifiee) this.subscribeEntities(added);
   }
   surSilence(cb: (ms: number) => void) { this.rappelsSilence.push(cb); }
 
@@ -212,15 +212,51 @@ export class Connexion {
     if (this.authentifiee) this.envoyerAbonnement(abonnement);
   }
 
-  /** The snapshot request, in the singular: `auth_ok` sends it for the new socket, and
-   *  `surChangement` sends it again for a subscriber that arrived too late. Two wordings of the
-   *  same send would end up diverging. */
-  private demanderEtats() {
-    this.ws?.send(JSON.stringify({ id: this.id++, type: 'get_states' }));
+  private subscribeEntities(ids: string[]): number {
+    const id = this.id++;
+    this.entitySubscriptions.add(id);
+    this.ws?.send(JSON.stringify({ id, type: 'subscribe_entities', entity_ids: ids }));
+    return id;
   }
 
-  private souscrire(type: string) {
-    this.ws?.send(JSON.stringify({ id: this.id++, type: 'subscribe_events', event_type: type }));
+  /** Applies one message of a `subscribe_entities` subscription, as Home Assistant's own client
+   *  does (`home-assistant-js-websocket`, `lib/states.ts`): `a` full states, `c` differences
+   *  against the last state, `r` entities gone. Each resulting state goes to the subscribers. */
+  private receiveEntities(id: number, update: EntitiesUpdate) {
+    if (id === this.fullSubscription) {
+      this.fullSubscription = null;
+      for (const entityId of [...this.followedStates.keys()]) {
+        if (update.a?.[entityId] === undefined) this.forget(entityId);
+      }
+    }
+    for (const [entityId, full] of Object.entries(update.a ?? {})) {
+      this.keep({
+        entity_id: entityId, state: full.s, attributes: full.a ?? {},
+        ...(typeof full.lc === 'number' ? { last_changed: isoFrom(full.lc) } : {}),
+      });
+    }
+    for (const [entityId, diff] of Object.entries(update.c ?? {})) {
+      const previous = this.followedStates.get(entityId);
+      if (previous === undefined) continue;   // a change of a state never received: nothing to apply it to
+      const added = diff['+'] ?? {};
+      const attributes = added.a || diff['-']?.a ? { ...previous.attributes, ...added.a } : previous.attributes;
+      for (const key of diff['-']?.a ?? []) delete attributes[key];
+      this.keep({
+        ...previous, state: added.s ?? previous.state, attributes,
+        ...(typeof added.lc === 'number' ? { last_changed: isoFrom(added.lc) } : {}),
+      });
+    }
+    for (const entityId of update.r ?? []) this.forget(entityId);
+  }
+
+  private keep(e: EvenementEtat) {
+    this.followedStates.set(e.entity_id, e);
+    this.emettre(e);
+  }
+
+  private forget(entityId: string) {
+    if (!this.followedStates.delete(entityId)) return;
+    this.emettre({ entity_id: entityId, state: '', attributes: {}, removed: true });
   }
 
   private envoyerAbonnement(abonnement: { commande: Record<string, unknown>; cb: RappelAbonnement }) {
@@ -242,6 +278,8 @@ export class Connexion {
     this.lastMessageAt = Date.now();
     this.deps.intervalFn(() => {
       const ms = Date.now() - this.lastMessageAt;
+      // A quiet house sends nothing for minutes: a `ping` keeps the measure about the link.
+      if (ms >= PROBE_MS && this.authentifiee) this.ws?.send(JSON.stringify({ id: this.id++, type: 'ping' }));
       for (const cb of this.rappelsSilence) cb(ms);
     }, 5000);
   }
@@ -272,7 +310,8 @@ export class Connexion {
     // Left alone, the first tick after an hour-long freeze would grey the screen out for the
     // second the fresh socket takes to answer.
     this.lastMessageAt = Date.now();
-    void this.connecter().catch(() => this.reconnecter());
+    // A failed attempt schedules its own retry inside `connecter()`.
+    void this.connecter();
   }
 
   private armerReprise() {
@@ -284,37 +323,54 @@ export class Connexion {
     });
   }
 
-  async connecter(): Promise<void> {
+  /** Opens the connection, SINGLE-FLIGHT: a call while an attempt is in progress returns that
+   *  attempt, and a call while the socket is CONNECTING or OPEN returns at once.
+   *
+   *  `startScreen()` connects to resolve the configuration, then passes THE SAME instance to the
+   *  body, which calls `connecter()` again; and the start-up retry, the body's retry and this
+   *  object's own reconnection may all ask at the same time after a Home Assistant restart or a
+   *  Wi-Fi drop. The guard used to recognise an OPEN socket only: a socket still CONNECTING, or an
+   *  attempt still refreshing its token, let a second socket through — the older one's handlers
+   *  then wrote to the newer one, and each such race leaked an idle authenticated socket.
+   *
+   *  A CLOSED (or CLOSING) socket does not hold the guard: that is the real reconnection. A test
+   *  double without `readyState` passes the guard as before.
+   *
+   *  The caller still learns about a failure (the promise rejects), but it no longer has to
+   *  retry: a failed attempt is retried by this object, on the same backoff as a dropped socket
+   *  (`reconnecter`). */
+  connecter(): Promise<void> {
     this.armerSurveillanceSilence();
     this.armerReprise();
+    if (this.ouverture) return this.ouverture;
+    const etat = this.ws?.readyState;
+    if (etat === 0 || etat === 1) return Promise.resolve();
+    const tentative = this.ouvrir();
+    this.ouverture = tentative;
+    tentative.then(
+      () => { this.ouverture = null; },
+      () => { this.ouverture = null; this.reconnecter(); },
+    );
+    return tentative;
+  }
 
-    // Idempotent on purpose: `startScreen()` connects to resolve the configuration, then passes
-    // THE SAME instance to the body, which calls `connecter()` again. Without this guard, the
-    // second opening would replace `this.ws`; the old socket would fire its `onclose`, hence
-    // `reconnecter()`, and the page would go into a reconnection loop without any drop having
-    // happened.
-    //
-    // The guard does NOT hinder real reconnection: when `ws.onclose` calls `connecter()` again,
-    // `readyState` is CLOSED (3), never OPEN. And a test double without `readyState`
-    // (`undefined !== 1`) passes the guard as before.
-    //
-    // CONNECTING (0) counts as already connecting since `reprendre` became a second entry point:
-    // a backoff timer armed before the screen went off can fire while the fresh socket is still
-    // opening, and must not open a third one beside it.
-    if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) return;
-
-    await this.jetonValide();
+  private async ouvrir(): Promise<void> {
+    if (doitRafraichir(this.jetons, Date.now())) {
+      this.jetons = await rafraichir(this.jetons, this.deps.fetchFn, Date.now());
+      this.deps.stockage.setItem('hassTokens', JSON.stringify(this.jetons));
+    }
     const url = this.deps.origineWs + '/api/websocket';
     const ws = new this.deps.WebSocketImpl(url);
     this.ws = ws;
-    // New socket: its snapshot has not gone out yet. Without this reset, a subscriber arriving
-    // during a reconnection would believe it had missed it and would request a second one,
-    // which `auth_ok` would send anyway.
-    this.etatsDemandes = false;
+    // New socket: the subscription ids of the previous one mean nothing on it.
+    this.entitySubscriptions.clear();
+    this.fullSubscription = null;
     this.authentifiee = false;
 
+    // Every handler acts on ITS socket only: a socket that is no longer the current one (dropped
+    // and replaced) must neither write to its successor nor start a reconnection of its own.
     ws.onmessage = (ev) => {
-      if (this.ws !== ws) return;   // abandoned by `reprendre`: what it buffered is stale
+      if (ws !== this.ws) return;   // dropped, or abandoned by `reprendre`: what it buffered is stale
       this.lastMessageAt = Date.now();
       const m = JSON.parse(ev.data);
       if (m.type === 'auth_required') {
@@ -322,13 +378,15 @@ export class Connexion {
       } else if (m.type === 'auth_ok') {
         this.attempt = 0;
         this.authentifiee = true;
-        this.souscrire('state_changed');
+        if (this.followed.size > 0) this.fullSubscription = this.subscribeEntities([...this.followed]);
         this.abonnementsParId.clear();
         for (const abonnement of this.abonnements) this.envoyerAbonnement(abonnement);
-        this.demanderEtats();
-        this.etatsDemandes = true;
         this.resoudrePrete?.();
         this.resoudrePrete = null;
+      } else if (m.type === 'event' && this.entitySubscriptions.has(m.id)) {
+        this.receiveEntities(m.id, m.event ?? {});
+      } else if (m.type === 'result' && this.entitySubscriptions.has(m.id) && !m.success) {
+        console.error('entity subscription refused', m.error?.code, m.error?.message);
       } else if (m.type === 'event' && this.abonnementsParId.has(m.id)) {
         // Checked BEFORE the `new_state` branch: a subscription's `event` is recognised by its
         // `id`, whatever it carries.
@@ -336,72 +394,40 @@ export class Connexion {
       } else if (m.type === 'result' && this.abonnementsParId.has(m.id) && !m.success) {
         // A refused subscription is the silent failure this method exists to end: say it, with
         // Home Assistant's code (`unknown_command` = a component too old for this page).
-        console.error('abonnement refusé', m.error?.code, m.error?.message);
-      } else if (m.type === 'event' && m.event?.data?.new_state) {
-        const n = m.event.data.new_state;
-        this.emettre({ entity_id: n.entity_id, state: n.state, attributes: n.attributes });
+        console.error('subscription refused', m.error?.code, m.error?.message);
       } else if (m.type === 'result' && this.enAttenteCommandes.has(m.id)) {
         const p = this.enAttenteCommandes.get(m.id)!;
         this.enAttenteCommandes.delete(m.id);
         if (m.success) p.resolve(m.result);
         else p.reject(new RefusHA(
           typeof m.error?.code === 'string' ? m.error.code : 'inconnu',
-          m.error?.message ?? 'commande refusée',
+          m.error?.message ?? 'command refused',
         ));
-      } else if (m.type === 'result' && Array.isArray(m.result)) {
-        for (const n of m.result)
-          this.emettre({ entity_id: n.entity_id, state: n.state, attributes: n.attributes });
       }
     };
-    ws.onclose = () => { if (this.ws === ws) this.reconnecter(); };
+    ws.onclose = () => { if (ws === this.ws) this.reconnecter(); };
   }
 
-  /** An access token Home Assistant will accept now, refreshed first when it is about to expire
-   *  (`doitRafraichir`) and written back to storage. The single refresh path of the page: the
-   *  socket opening (`connecter`) and the REST loaders (`boot/loaders.ts`) both go through here.
+  /** Task 9: single entry point of the internal reconnection, reached both from `ws.onclose`
+   *  (websocket drop) and from `connecter()` when an attempt itself fails (`rafraichir()` refuses
+   *  the refresh token, or the network drops at the wrong moment). Before task 9, a throwing
+   *  attempt stopped the reconnection chain for good, silently, and the screen stayed frozen on
+   *  stale data.
    *
-   *  The REST loaders used to read the token from storage as is, and only `connecter()` refreshed
-   *  it — that is, only when a socket was (re)opened. A wall tablet keeps one socket for days and
-   *  the token lives 30 minutes, so every forecast and calendar request past that half hour got a
-   *  401 (measured on 2026-11-27: ~175 a day across the three tablets), and both blocks vanished.
+   *  At most ONE timer is pending (`reconnexionPrevue`): a failure arriving while a retry is
+   *  already scheduled joins it instead of starting a second chain.
    *
-   *  Concurrent callers share one refresh (`rafraichissement`). Rejects when Home Assistant
-   *  refuses the refresh token; the next call tries again. */
-  async jetonValide(): Promise<string> {
-    if (doitRafraichir(this.jetons, Date.now())) {
-      this.rafraichissement ??= rafraichir(this.jetons, this.deps.fetchFn, Date.now())
-        .then((j) => {
-          this.jetons = j;
-          this.deps.stockage.setItem('hassTokens', JSON.stringify(j));
-          return j;
-        })
-        .finally(() => { this.rafraichissement = null; });
-      await this.rafraichissement;
-    }
-    return this.jetons.access_token;
-  }
-
-  /** Task 9: single entry point of the internal reconnection, called both by `ws.onclose`
-   *  (websocket drop) and by the `.catch` below when the attempt itself fails. Before this fix,
-   *  only `ws.onclose` rescheduled anything: `setTimeout(() => void this.connecter(), d)` caught
-   *  nothing, so if `connecter()` threw — `rafraichir()` refuses the refresh token (revoked), or
-   *  the network drops at the wrong moment — the rejection became unobserved (silent in
-   *  production) AND the reconnection chain stopped for good: since `connecter()` had thrown
-   *  before creating a new websocket, no `ws.onclose` was set again to retry later. On a Wi-Fi
-   *  drop lasting as long as it takes an access token to expire (30 min, the HA server is also
-   *  the house's access point), the screen then stayed frozen on stale data, silently, without
-   *  ever retrying again — the failure path this task targets.
-   *
-   *  This internal reconnection deliberately bypasses the orchestration of `demarrage.ts`
-   *  (`tenter()`, which only watches the very first connection `await cx.connecter()`): it will
-   *  therefore never display `startupError()`, whatever the number of failures. It is not what
-   *  makes a lasting failure visible — that is `surSilence`, wired by `demarrage.ts` onto the
-   *  timer armed only once at the top of `connecter()` (`armerSurveillanceSilence`), which keeps
-   *  running without interruption whatever happens here, as long as the `Connexion` object
-   *  exists. */
+   *  This internal reconnection never displays `startupError()`. It is not what makes a lasting
+   *  failure visible — that is `surSilence`, wired by `demarrage.ts` onto the timer armed only
+   *  once at the top of `connecter()` (`armerSurveillanceSilence`), which keeps running whatever
+   *  happens here, as long as the `Connexion` object exists. */
   private reconnecter() {
+    if (this.reconnexionPrevue) return;
+    this.reconnexionPrevue = true;
     const d = delaiReconnexion(this.attempt++);
-    setTimeout(() => { void this.connecter().catch(() => this.reconnecter()); }, d);
+    // The attempt's own failure is handled inside `connecter()` (it schedules the next retry),
+    // so the promise is deliberately not awaited here.
+    setTimeout(() => { this.reconnexionPrevue = false; void this.connecter(); }, d);
   }
 
   private emettre(e: EvenementEtat) { for (const cb of this.rappelsEtat) cb(e); }
@@ -435,7 +461,7 @@ export class Connexion {
     payload: Record<string, unknown>, delaiMs: number = DELAI_COMMANDE_MS,
   ): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      if (!this.ws) { reject(new Error('websocket indisponible')); return; }
+      if (!this.ws) { reject(new Error('websocket unavailable')); return; }
       const id = this.id++;
       const finir = <T>(suite: (v: T) => void) => (v: T) => {
         this.enAttenteCommandes.delete(id);
@@ -447,7 +473,7 @@ export class Connexion {
       this.deps.minuteurFn(
         finir(() => reject(new RefusHA(
           'delai_depasse',
-          `Home Assistant n'a pas répondu en ${Math.round(delaiMs / 1000)} s`,
+          `Home Assistant did not answer within ${Math.round(delaiMs / 1000)} s`,
         ))),
         delaiMs,
       );

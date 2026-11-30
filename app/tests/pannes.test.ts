@@ -83,11 +83,10 @@ function connexionAvecSilence() {
   const cx: ConnexionLike = {
     connecter: () => Promise.resolve(),
     prete: () => Promise.resolve(),
-    surChangement: (cb) => { cbEtat = cb; },
+    followEntities: () => {}, surChangement: (cb) => { cbEtat = cb; },
     appelerService: vi.fn(),
     surSilence: (cb) => { cbSilence = cb; },
     listerTaches: async () => [],
-    jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
     abonner: () => {},
   };
@@ -268,11 +267,10 @@ describe('vue Taches hors ligne (tache 18, meme regle que Toute la maison)', () 
     const cx: ConnexionLike = {
       connecter: () => Promise.resolve(),
       prete: () => Promise.resolve(),
-      surChangement: () => {},
+      followEntities: () => {}, surChangement: () => {},
       appelerService,
       surSilence: (cb) => { cbSilence = cb; },
       listerTaches: async () => [{ uid: 'u1', texte: 'Changer une pile' }],
-      jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
     };

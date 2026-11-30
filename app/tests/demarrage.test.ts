@@ -114,11 +114,10 @@ describe('startScreen', () => {
       createConnection: () => ({
         connecter: () => Promise.resolve(),
         prete: () => Promise.resolve(),
-        surChangement: (cb) => { emettre = cb; },
+        followEntities: () => {}, surChangement: (cb) => { emettre = cb; },
         appelerService: vi.fn(),
         surSilence: (_cb: (ms: number) => void) => {},
         listerTaches: async () => [],
-        jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
       }),
@@ -186,6 +185,9 @@ describe('startScreen', () => {
   // fuite) avec un `fetchFn` qui refuse systématiquement le rafraîchissement, pour forcer
   // plusieurs tentatives échouées de suite.
   it('plusieurs tentatives échouées de suite ne posent qu un seul minuteur de silence (pas de fuite)', async () => {
+    // The connection retries a failed attempt by itself (global `setTimeout`): a fake clock keeps
+    // that retry from firing after the test, and lets the test count it.
+    vi.useFakeTimers();
     const racine = document.createElement('div');
     const intervalFn = vi.fn();
     const minuteurFn = vi.fn();
@@ -212,6 +214,7 @@ describe('startScreen', () => {
       }),
       minuteurFn: minuteurFn as any,
     });
+    const timersAfterFirstFailure = vi.getTimerCount();
 
     // Six tentatives programmées de plus, déclenchées à la main sans attendre les délais réels
     // (6 plutôt que 5 : la dernière valeur de `delaiReconnexion` atteint déjà le plafond de
@@ -234,6 +237,10 @@ describe('startScreen', () => {
     // isolément dans `connexion.test.ts` mais jamais exercé ici en conditions réelles de retry.
     const delais = minuteurFn.mock.calls.map(([, delai]) => delai);
     expect(delais).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+    // Six more failed attempts leave no more pending timers than the first one did: the
+    // connection keeps ONE pending retry of its own, never a chain per failure.
+    expect(vi.getTimerCount()).toBe(timersAfterFirstFailure);
+    vi.useRealTimers();
   });
 
   // Ronde de correction 3 (IMPORTANT) : `createConnection`, `cx.surChangement(...)` et
@@ -291,11 +298,10 @@ describe('startScreen', () => {
       createConnection: () => ({
         connecter: () => Promise.resolve(),
         prete: () => Promise.resolve(),
-        surChangement: (cb) => { emettre = cb; },
+        followEntities: () => {}, surChangement: (cb) => { emettre = cb; },
         appelerService,
         surSilence: (_cb: (ms: number) => void) => {},
         listerTaches: async () => [],
-        jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
       }),
@@ -347,11 +353,10 @@ describe('startScreen', () => {
         createConnection: () => ({
           connecter: () => Promise.resolve(),
           prete: () => Promise.resolve(),
-          surChangement: (cb) => { emettre = cb; },
+          followEntities: () => {}, surChangement: (cb) => { emettre = cb; },
           appelerService: vi.fn(),
           surSilence: (_cb: (ms: number) => void) => {},
           listerTaches: async () => [],
-          jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
         }),
@@ -414,11 +419,10 @@ describe('startScreen', () => {
       createConnection: () => ({
         connecter: () => Promise.resolve(),
         prete: () => Promise.resolve(),
-        surChangement: () => {},
+        followEntities: () => {}, surChangement: () => {},
         appelerService,
         surSilence: (_cb: (ms: number) => void) => {},
         listerTaches: async () => [{ uid: 'u1', texte: 'Changer une pile' }],
-        jetonValide: async () => 'a',
         envoyerCommande: async () => { throw new Error('websocket indisponible'); },
         abonner: () => {},
       }),
@@ -1313,7 +1317,10 @@ describe('bloc par défaut : repas et agenda', () => {
     // reste une commande à part, comptée ailleurs.
     const m = await monterDemarrage(ECRANS.cuisine, { etats: POULET });
     expect(m.racine.querySelector('.mode-bloc .v')?.textContent).toBe('Poulet rôti');
-    expect(m.envoyerCommande).not.toHaveBeenCalled();
+    // The weather and calendar loaders use the same channel at start-up; nothing else may.
+    const commands = m.envoyerCommande.mock.calls.map((c: any[]) => c[0] as Record<string, unknown>);
+    expect(commands.filter((c) => c.type !== 'call_service')).toEqual([]);
+    expect(commands.map((c) => c.domain).sort()).toEqual(['calendar', 'calendar', 'calendar', 'calendar', 'weather']);
   });
 });
 
@@ -1610,9 +1617,8 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
       createConnection: () => ({
         connecter: () => Promise.resolve(),
         prete: () => Promise.resolve(),
-        surChangement: () => {}, surSilence: () => {},
+        followEntities: () => {}, surChangement: () => {}, surSilence: () => {},
         appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
-        jetonValide: async () => 'a',
         abonner: () => {},
       }),
       intervalFn: vi.fn() as any,
@@ -1621,6 +1627,7 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
       // The bare `envoyerCommande` double answers nothing: without this, the house list would come
       // back corrupt and the body would never mount behind the screen these tests resolve.
       loadHouse: async () => ({ ok: true as const, value: { sources: [], appareils: [] } }),
+      loadLanguage: async () => ({ ok: true as const, value: { language: 'fr' } }),
       ...sur,
     };
   }
@@ -1740,9 +1747,8 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
     // fermée, rouverte par la coquille.
     const createConnection = vi.fn(() => ({
       connecter: () => Promise.resolve(), prete: () => Promise.resolve(),
-      surChangement: () => {}, surSilence: () => {},
+      followEntities: () => {}, surChangement: () => {}, surSilence: () => {},
       appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
-      jetonValide: async () => 'a',
       abonner: () => {},
     }));
     await startScreen(document.createElement('div'), 'Salon', deps({
@@ -1767,9 +1773,8 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
       createConnection: () => ({
         connecter: () => Promise.resolve(),
         prete: () => pretePromesse,
-        surChangement: () => {}, surSilence: () => {},
+        followEntities: () => {}, surChangement: () => {}, surSilence: () => {},
         appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
-        jetonValide: async () => 'a',
         abonner: () => {},
       }),
       chargerEcran,
@@ -1788,7 +1793,7 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
   // Défaut Important trouvé en relecture : `tests/rechargement.test.ts` garde solidement le
   // MODULE `armerRechargement` en isolation, mais rien ne prouvait que la coquille l'appelle
   // réellement — retirer l'appel de câblage dans `startScreen()` laissait toute la suite verte.
-  // Capture le rappel passé à `abonner` (même patron que `surChangement: (cb) => { emettre
+  // Capture le rappel passé à `abonner` (même patron que `followEntities: () => {}, surChangement: (cb) => { emettre
   // = cb; }` ci-dessus) et injecte un `recharger` espion par `deps.recharger`, pour qu'aucun
   // `location.reload()` réel ne parte pendant le test. Décor à DEUX noms d'écran, même raison
   // que dans `tests/rechargement.test.ts` : avec un seul, un branchement qui rechargerait sur
@@ -1803,9 +1808,8 @@ describe('startScreen — la coquille résout l écran avant de déléguer', () 
       createConnection: () => ({
         connecter: () => Promise.resolve(),
         prete: () => Promise.resolve(),
-        surChangement: () => {}, surSilence: () => {},
+        followEntities: () => {}, surChangement: () => {}, surSilence: () => {},
         appelerService: vi.fn(), listerTaches: vi.fn(), envoyerCommande: vi.fn(),
-        jetonValide: async () => 'a',
         abonner: (commande: Record<string, unknown>, cb: (donnees: Record<string, unknown>) => void) => {
           if (commande.type === 'home_desk/abonner' && commande.nom === 'Salon') evenementCb = cb;
         },
