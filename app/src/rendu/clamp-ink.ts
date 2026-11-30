@@ -12,9 +12,16 @@
  *  So the text past the clamp is painted transparent through a custom highlight (CSS Custom
  *  Highlight API, `::highlight(clamp-hidden)` in `cards.css`): the layout, the line count and the
  *  ellipsis are untouched, the DOM that `lit` owns is never modified, and only the hidden lines
- *  lose their ink. Recomputed after every paint (`boot/draw.ts`) and when a font finishes
- *  loading; the ranges follow the text nodes, so a stale one is replaced on the next paint.
- *  An engine without the API (Chrome < 105) keeps the plain clamp: the marks may show there. */
+ *  lose their ink. Measured on Chromium 119 (the tablets' WebView) and 148.
+ *
+ *  When it is recomputed: after every paint (`boot/draw.ts`), when a font finishes loading
+ *  (`boot/wiring.ts`), and when a clamped element changes size (a `ResizeObserver` on each one,
+ *  re-measuring that element alone), which covers a line break moved by anything outside
+ *  `dessiner()`. An element whose text does not overflow its clamp hides nothing.
+ *
+ *  Not covered, accepted: the motion engine's ghost clones (`mouvement/`) are copies of the DOM
+ *  and carry no highlight, so a title crossing in a 320 ms swap may show the marks during it; an
+ *  engine without the API (Chrome < 105) keeps the plain clamp. */
 
 /** The highlight name, the one `cards.css` styles. */
 export const CLAMP_HIGHLIGHT = 'clamp-hidden';
@@ -22,64 +29,105 @@ export const CLAMP_HIGHLIGHT = 'clamp-hidden';
 /** The clamped elements: every two-line clamp of the app (`cards.css`, `base.css`). */
 const CLAMPED = '.deux-lignes';
 
-/** The first index in `[0, length)` whose line (`lineOf`, monotonic in the logical order, as line
- *  breaking is) is `clamp` or beyond; `length` when every index is on a kept line. Pure, for the
- *  tests: jsdom lays nothing out. */
-export function firstHiddenIndex(length: number, lineOf: (i: number) => number, clamp: number): number {
-  let lo = 0;
-  let hi = length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (lineOf(mid) >= clamp) hi = mid;
-    else lo = mid + 1;
-  }
-  return lo;
+/** The line of a character, or null when it has no box (collapsed white space). */
+export type LineOfChar = (node: Text, offset: number) => number | null;
+
+/** The first index whose character HAS a box on line `clamp` or beyond, or -1. A character without
+ *  a box never starts the hidden part: it has no ink, and deciding it from its neighbours could
+ *  only push the start earlier, onto the kept lines. Pure, for the tests. */
+export function hiddenStart(lines: readonly (number | null)[], clamp: number): number {
+  return lines.findIndex((line) => line !== null && line >= clamp);
 }
 
-/** The ranges of `el`'s text past its `clamp` lines, or none. Lines are counted from the
- *  element's content top in its own line height, in screen pixels (a running motion transform
- *  scales both alike). A character with no box (collapsed white space) takes the line of the next
- *  one that has one. */
-function hiddenRanges(el: HTMLElement, clamp: number): Range[] {
-  const style = getComputedStyle(el);
-  const lineHeight = Number.parseFloat(style.lineHeight);
-  if (!Number.isFinite(lineHeight) || lineHeight <= 0 || el.offsetHeight === 0) return [];
-  const box = el.getBoundingClientRect();
-  const scale = box.height / el.offsetHeight;
-  const top = box.top + (Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.paddingTop)) * scale;
+/** The range of `el`'s text past its `clamp` lines, across all its text nodes, or null. */
+export function hiddenRange(el: Element, clamp: number, lineOf: LineOfChar): Range | null {
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) nodes.push(n as Text);
-  const probe = document.createRange();
-  const lineOf = (node: Text, i: number): number => {
-    for (let j = i; j < node.length; j++) {
-      probe.setStart(node, j);
-      probe.setEnd(node, j + 1);
-      const r = probe.getClientRects()[0];
-      if (r !== undefined) return Math.floor(((r.top + r.bottom) / 2 - top) / (lineHeight * scale));
-    }
-    return Number.POSITIVE_INFINITY;   // nothing laid out after `i` in this node
-  };
-  for (const node of nodes) {
-    if (node.length === 0) continue;
-    const at = firstHiddenIndex(node.length, (i) => lineOf(node, i), clamp);
-    if (at === node.length) continue;
-    const range = document.createRange();
-    range.setStart(node, at);
-    const last = nodes[nodes.length - 1];
-    range.setEnd(last, last.length);
-    return [range];
-  }
-  return [];
+  const chars = nodes.flatMap((node) => Array.from({ length: node.length }, (_, offset) => ({ node, offset })));
+  const at = hiddenStart(chars.map((c) => lineOf(c.node, c.offset)), clamp);
+  if (at < 0) return null;
+  const range = document.createRange();
+  range.setStart(chars[at].node, chars[at].offset);
+  const last = nodes[nodes.length - 1];
+  range.setEnd(last, last.length);
+  return range;
 }
 
-/** Paints transparent, under `root`, the text of every clamped element past its clamp. */
+/** The laid-out line of each character of `el`, counted from its content top in its own line
+ *  height, in screen pixels (a running motion transform scales both alike); null when the element
+ *  cannot be measured. */
+function measuredLines(el: HTMLElement): LineOfChar | null {
+  const style = getComputedStyle(el);
+  const lineHeight = Number.parseFloat(style.lineHeight);
+  if (!Number.isFinite(lineHeight) || lineHeight <= 0 || el.offsetHeight === 0) return null;
+  const box = el.getBoundingClientRect();
+  const scale = box.height / el.offsetHeight;
+  const top = box.top + (Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.paddingTop)) * scale;
+  const probe = document.createRange();
+  return (node, offset) => {
+    probe.setStart(node, offset);
+    probe.setEnd(node, offset + 1);
+    const r = probe.getClientRects()[0];
+    return r === undefined ? null : Math.floor(((r.top + r.bottom) / 2 - top) / (lineHeight * scale));
+  };
+}
+
+/** What `el` hides now: null when its text fits its clamp. */
+function rangeFor(el: HTMLElement): Range | null {
+  const clamp = Number.parseInt(getComputedStyle(el).webkitLineClamp, 10);
+  if (!Number.isInteger(clamp) || clamp <= 0 || el.scrollHeight <= el.clientHeight) return null;
+  const lineOf = measuredLines(el);
+  return lineOf === null ? null : hiddenRange(el, clamp, lineOf);
+}
+
+const same = (a: Range | undefined, b: Range | null): boolean => (a === undefined ? b === null
+  : b !== null && a.startContainer === b.startContainer && a.startOffset === b.startOffset
+    && a.endContainer === b.endContainer && a.endOffset === b.endOffset);
+
+/** The hidden range of each clamped element on screen, the highlight's whole content. */
+const hidden = new Map<HTMLElement, Range>();
+/** The clamped elements watched, released once they leave the document. */
+const observed = new Set<HTMLElement>();
+let observer: ResizeObserver | undefined;
+
+/** Measures `el` again; true when what it hides changed. */
+function update(el: HTMLElement): boolean {
+  const next = el.isConnected ? rangeFor(el) : null;
+  if (same(hidden.get(el), next)) return false;
+  if (next === null) hidden.delete(el);
+  else hidden.set(el, next);
+  return true;
+}
+
+function publish(): void {
+  CSS.highlights.set(CLAMP_HIGHLIGHT, new Highlight(...hidden.values()));
+}
+
+const supported = (): boolean => typeof CSS !== 'undefined' && 'highlights' in CSS
+  && typeof Highlight === 'function';
+
+/** Paints transparent, under `root`, the text of every clamped element past its clamp, and
+ *  watches each one's size so a later line break is followed without a paint. */
 export function hideClampedInk(root: ParentNode): void {
-  if (typeof CSS === 'undefined' || !('highlights' in CSS) || typeof Highlight !== 'function') return;
-  const ranges: Range[] = [];
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>(CLAMPED))) {
-    const clamp = Number.parseInt(getComputedStyle(el).webkitLineClamp, 10);
-    if (Number.isInteger(clamp) && clamp > 0) ranges.push(...hiddenRanges(el, clamp));
+  if (!supported()) return;
+  if (observer === undefined && typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver((entries) => {
+      let changed = false;
+      for (const e of entries) changed = update(e.target as HTMLElement) || changed;
+      if (changed) publish();
+    });
   }
-  CSS.highlights.set(CLAMP_HIGHLIGHT, new Highlight(...ranges));
+  let changed = false;
+  for (const el of Array.from(observed)) {
+    if (el.isConnected) continue;
+    observed.delete(el);
+    observer?.unobserve(el);
+    changed = hidden.delete(el) || changed;
+  }
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>(CLAMPED))) {
+    if (!observed.has(el)) { observed.add(el); observer?.observe(el); }
+    changed = update(el) || changed;
+  }
+  if (changed) publish();
 }

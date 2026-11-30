@@ -113,10 +113,11 @@ window.__poser = async (poster, { withoutDim = false, script = 'latin', top = 0,
 window.__verite = () => {
   const el = document.querySelector('.media .titre');
   const lh = parseFloat(getComputedStyle(el).lineHeight);
-  el.style.cssText = 'display: block; -webkit-line-clamp: none; overflow: visible;';
+  const own = el.style.cssText;
+  el.style.cssText = own + '; display: block; -webkit-line-clamp: none; overflow: visible;';
   const b = el.getBoundingClientRect();
   const caret = document.caretRangeFromPoint(b.left + 1, b.top + 2.5 * lh);
-  el.style.cssText = '';
+  el.style.cssText = own;
   const node = caret.startContainer;
   if (!el.contains(node)) throw new Error('ground truth: the third line was not hit');
   const at = caret.startOffset;
@@ -233,6 +234,9 @@ async function autoTestClampInk(ctx) {
   const cases = [
     { fix: true, what: 'title clamp: no ink of the hidden third line (accented and stacked capitals) shows' },
     { fix: false, what: 'COUNTER-PROOF: the same title without the highlight paints the hidden line\'s marks' },
+    // The line breaks move with no paint (the title narrowed from outside \`dessiner()\`): the
+    // clamp's ResizeObserver must follow, or stale ranges hide kept text or show hidden marks.
+    { fix: true, narrow: true, what: 'title clamp after a width change outside a paint: still no hidden ink, no kept text hidden' },
   ];
   let failures = 0;
   for (const c of cases) {
@@ -241,6 +245,10 @@ async function autoTestClampInk(ctx) {
     await page.evaluate(() => window.__poser(null, { appName: 'YouTube', script: 'marks' }));
     await attendreCarteSansAffiche(page);
     if (!c.fix) await page.evaluate(() => CSS.highlights.clear());
+    if (c.narrow) {
+      await page.evaluate(() => { document.querySelector('.media .titre').style.width = '210px'; });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    }
     const painted = await titrePixels(page);
     const hidden = await page.evaluate(() => window.__verite());
     const truth = await titrePixels(page);

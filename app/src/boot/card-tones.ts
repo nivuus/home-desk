@@ -85,7 +85,10 @@ export function measureCard(card: HTMLElement): CardSpec | null {
 
 /** Called right after a paint that put the card `key` on screen WITHOUT an image: its boxes are
  *  kept, so an image that comes later is read against them while the card keeps its background
- *  (`imageToPaint`). Nothing is read here and no repaint is asked. */
+ *  (`imageToPaint`). Nothing is read here and no repaint is asked.
+ *  Plain cards are measured too since 2026-11-30, so every card on screen now goes through
+ *  `measureCard`: a tone box laid out outside `.carte` (`display: none` included — it has no
+ *  offset parent) throws there, on any card, not only on an image card. */
 export function afterPlainCardPaint(s: ScreenState, key: string): void {
   const card = s.racine.querySelector<HTMLElement>('.carte');
   const spec = card === null ? null : measureCard(card);
