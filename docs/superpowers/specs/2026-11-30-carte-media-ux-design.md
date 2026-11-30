@@ -118,7 +118,9 @@ current label (`cards/strings`).
   timeout stops the wait, not the executor thread). In-memory caches keyed by the normalised
   pair, 256 entries each, least recently used dropped: positive results, and negative ones for
   1 h. Returns `/api/youtube_miniature/<id>`. A lookup that FAILS (timeout, network, yt-dlp) is
-  not a miss: it is refused with the error code `lookup_failed` and never cached.
+  not a miss: it is refused with the error code `lookup_failed`, never answered as a miss; the
+  same pair is refused that way without searching for 60 s (so a broken yt-dlp does not turn
+  every redraw into a YouTube search), then searched again.
 - **View** `/api/youtube_miniature/<id>`, `requires_auth = False` (my call): a `background-image`
   cannot send a token, and `vignette` re-requests without one. Its only gates, both tested:
   `id` must match `^[A-Za-z0-9_-]{11}$` and the only URL ever fetched is

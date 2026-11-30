@@ -24,6 +24,7 @@ from custom_components.youtube_miniature.const import (
     CACHE_SIZE,
     DOMAIN,
     ERROR_LOOKUP_FAILED,
+    FAILURE_COOLDOWN,
     LOOKUP_TIMEOUT_S,
     MAX_TEXT_LENGTH,
     SOCKET_TIMEOUT_S,
@@ -232,15 +233,19 @@ async def test_ws_a_hit_is_kept_past_one_hour(client, freezer):
     assert lookup.call_count == 1
 
 
-async def test_ws_a_failing_lookup_is_an_error_never_a_cached_miss(client, caplog):
-    """A failure is not "no such video": it is refused with a code and asked again next time."""
+async def test_ws_a_failing_lookup_is_an_error_never_a_cached_miss(client, caplog, freezer):
+    """A failure is not "no such video": it is refused with a code, never answered as a miss,
+    and searched again once the failure cooldown is over."""
     caplog.set_level(logging.DEBUG, logger="custom_components.youtube_miniature")
+    now = dt_util.utcnow()
     with patch.object(search, "lookup", side_effect=RuntimeError("yt-dlp broke")) as lookup:
         reponse = await _ask(client)
+        freezer.move_to(now + FAILURE_COOLDOWN + timedelta(seconds=1))
         again = await _ask(client)
     assert not reponse["success"], reponse
     assert reponse["error"]["code"] == ERROR_LOOKUP_FAILED
     assert not again["success"], again
+    assert again["error"]["code"] == ERROR_LOOKUP_FAILED
     assert lookup.call_count == 2
     records = [r for r in caplog.records if r.name.startswith("custom_components.youtube_miniature")]
     assert any("yt-dlp broke" in (r.getMessage() + str(r.exc_info)) for r in records)
@@ -248,11 +253,38 @@ async def test_ws_a_failing_lookup_is_an_error_never_a_cached_miss(client, caplo
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
-async def test_ws_a_failure_then_a_success_shows_the_picture(client):
+async def test_ws_a_failure_then_a_success_shows_the_picture(client, freezer):
+    now = dt_util.utcnow()
     with patch.object(search, "lookup", side_effect=[RuntimeError("network"), VIDEO_ID]):
         assert not (await _ask(client))["success"]
+        freezer.move_to(now + FAILURE_COOLDOWN + timedelta(seconds=1))
         reponse = await _ask(client)
     assert reponse["result"] == {"url": f"/api/youtube_miniature/{VIDEO_ID}"}
+
+
+async def test_ws_a_failure_is_not_searched_again_during_the_cooldown(client, freezer):
+    """A broken yt-dlp must not turn every screen redraw of every tablet into a YouTube search:
+    within the cooldown the pair is refused at once, still as a failure (the client retries)."""
+    now = dt_util.utcnow()
+    with patch.object(search, "lookup", side_effect=RuntimeError("yt-dlp broke")) as lookup:
+        await _ask(client)
+        for seconds in (1, 10, 30, int(FAILURE_COOLDOWN.total_seconds()) - 1):
+            freezer.move_to(now + timedelta(seconds=seconds))
+            reponse = await _ask(client)
+            assert reponse["error"]["code"] == ERROR_LOOKUP_FAILED
+        assert lookup.call_count == 1
+        freezer.move_to(now + FAILURE_COOLDOWN + timedelta(seconds=1))
+        await _ask(client)
+    assert lookup.call_count == 2
+
+
+async def test_a_failure_cooldown_is_per_pair(client):
+    """One video failing does not stop the search for another one."""
+    with patch.object(search, "lookup", side_effect=[RuntimeError("network"), VIDEO_ID]) as lookup:
+        assert not (await _ask(client, "A", "C"))["success"]
+        reponse = await _ask(client, "B", "C")
+    assert reponse["result"] == {"url": f"/api/youtube_miniature/{VIDEO_ID}"}
+    assert lookup.call_count == 2
 
 
 async def test_ws_a_timed_out_lookup_is_an_error(hass, client):
@@ -313,8 +345,12 @@ async def test_the_caches_are_bounded(hass, client):
     with patch.object(search, "lookup", return_value=None):
         for n in range(CACHE_SIZE + 10):
             await _find(hass, f"miss {n}", "C")
+    with patch.object(search, "lookup", side_effect=RuntimeError("down")):
+        for n in range(CACHE_SIZE + 10):
+            await _find(hass, f"failure {n}", "C")
     assert len(cache.hits) == CACHE_SIZE
     assert len(cache.misses) == CACHE_SIZE
+    assert len(cache.failures) == CACHE_SIZE
     # Least recently used goes first: the newest entries are kept.
     assert (search.normalise(f"hit {CACHE_SIZE + 9}"), "c") in cache.hits
     assert (search.normalise("hit 0"), "c") not in cache.hits

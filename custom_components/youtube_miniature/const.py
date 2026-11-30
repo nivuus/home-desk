@@ -9,8 +9,8 @@ DOMAIN = "youtube_miniature"
 
 WS_SEARCH = f"{DOMAIN}/search"
 
-# The error code of a lookup that FAILED (timeout, network, yt-dlp): not a miss, never cached,
-# so the next request searches again. A real miss is the `{"url": None}` result.
+# The error code of a lookup that FAILED (timeout, network, yt-dlp): not a miss, never answered
+# as `{"url": None}`, so the client asks again later. A real miss is the `{"url": None}` result.
 ERROR_LOOKUP_FAILED = "lookup_failed"
 
 # Bound of each text of the request, in code points: far past any real title or channel name,
@@ -34,8 +34,9 @@ THUMBNAIL_URL = "https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
 # yt-dlp runs in the executor; past this the lookup has failed (an error, not a miss).
 LOOKUP_TIMEOUT_S = 10
 
-# `asyncio.timeout` stops the wait, never the executor thread: yt-dlp's own sockets give up
-# after this, under `LOOKUP_TIMEOUT_S`, so a hung lookup does not hold a thread for long.
+# `asyncio.timeout` stops the wait, never the executor thread. yt-dlp applies this to EACH socket
+# operation, not to the whole search (a search makes several requests), so a slow run can still
+# outlive `LOOKUP_TIMEOUT_S`; `FAILURE_COOLDOWN` is what keeps such runs from piling up.
 SOCKET_TIMEOUT_S = 8
 
 FETCH_TIMEOUT_S = 10
@@ -44,6 +45,11 @@ FETCH_TIMEOUT_S = 10
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
 # A video that is not found today may be published or renamed later: misses are
-# retried after this delay. Hits are kept while the cache holds them. Failures are
-# not cached at all.
+# retried after this delay. Hits are kept while the cache holds them.
 NEGATIVE_TTL = timedelta(hours=1)
+
+# After a FAILED lookup, the same pair is refused at once with `ERROR_LOOKUP_FAILED` for this
+# long instead of searching again. The tablets ask on every redraw (every few seconds while a
+# video plays): without it a broken yt-dlp would turn each redraw into a YouTube search and a
+# new executor thread. Short, so the picture comes back within a minute once yt-dlp recovers.
+FAILURE_COOLDOWN = timedelta(seconds=60)

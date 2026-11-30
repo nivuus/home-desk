@@ -16,8 +16,9 @@ Contract of the command `{"title": str, "channel": str}` (each 1 to
 `MAX_TEXT_LENGTH` code points): `{"url": "/api/youtube_miniature/<id>"}`, or
 `{"url": None}` when the search found no such video (a miss, cached
 `NEGATIVE_TTL`). A lookup that FAILED (timeout, network, yt-dlp error) is not a
-miss: it is refused with the error code `ERROR_LOOKUP_FAILED`, logged at debug,
-never cached, so the next request searches again.
+miss: it is refused with the error code `ERROR_LOOKUP_FAILED` and logged at debug.
+The same pair is refused that way, without searching, for `FAILURE_COOLDOWN`,
+then searched again.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from .const import (
     CACHE_SIZE,
     DOMAIN,
     ERROR_LOOKUP_FAILED,
+    FAILURE_COOLDOWN,
     LOOKUP_TIMEOUT_S,
     MAX_TEXT_LENGTH,
     NEGATIVE_TTL,
@@ -79,13 +81,15 @@ class _Cache:
 
     A hit is kept while it is among the `CACHE_SIZE` most recently used (a
     video id does not change); a miss is kept until `expires`, then searched
-    again, within the same bound. A failure is never kept. `pending` shares one
+    again, within the same bound. A failure is kept as a failure (never as a
+    miss) until its cooldown ends, within the same bound. `pending` shares one
     lookup between identical requests that arrive together (three tablets show
     the same media card at the same time).
     """
 
     hits: OrderedDict[_Key, str] = field(default_factory=OrderedDict)
     misses: OrderedDict[_Key, datetime] = field(default_factory=OrderedDict)
+    failures: OrderedDict[_Key, datetime] = field(default_factory=OrderedDict)
     pending: dict[_Key, asyncio.Task[_Outcome]] = field(default_factory=dict)
 
 
@@ -106,9 +110,13 @@ async def _find(hass: HomeAssistant, title: str, channel: str) -> _Outcome:
     if key in cache.hits:
         cache.hits.move_to_end(key)
         return cache.hits[key]
+    now = dt_util.utcnow()
     expires = cache.misses.get(key)
-    if expires is not None and dt_util.utcnow() < expires:
+    if expires is not None and now < expires:
         return None
+    retry_at = cache.failures.get(key)
+    if retry_at is not None and now < retry_at:
+        return FAILED
     task = cache.pending.get(key)
     if task is None:
         # Owned by hass, not by this request: a tablet that disconnects
@@ -136,7 +144,9 @@ async def _resolve(
             video_id = await _lookup(hass, title, channel)
         except Exception:  # noqa: BLE001 - every failure is the FAILED outcome, logged here
             _LOGGER.debug("YouTube lookup failed for %r / %r", title, channel, exc_info=True)
+            _remember(cache.failures, key, dt_util.utcnow() + FAILURE_COOLDOWN)
             return FAILED
+        cache.failures.pop(key, None)
         if video_id is None:
             _remember(cache.misses, key, dt_util.utcnow() + NEGATIVE_TTL)
         else:
