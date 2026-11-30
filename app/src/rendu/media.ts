@@ -10,13 +10,16 @@
  *
  *  Colours (spec 2026-10-23, "Couleurs"): with a readable poster (`ToneState` ready), the poster
  *  covers the whole card untouched — no veil, no reduced opacity, no gradient — and the tones
- *  derived from it (`tones.ts`) colour the text, the discs and the bars. Pending, unreadable or
- *  no poster: theme colours, same layout, same solid discs. */
+ *  derived from it (`tones.ts`) colour the text, the discs and the bars. No poster but a known
+ *  app: the app's tint (`app-tints.ts`), a flat dark brand colour with tones from the same rules.
+ *  Pending, unreadable, or no poster and no known app: theme colours, same layout, same solid
+ *  discs (`mediaBackground`). */
 import { html, type TemplateResult } from 'lit';
 import type { SourceResolue } from '../media';
 import { sourceKey } from '../media-choice';
 import type { ToneState } from './poster-sampler';
-import { renderCardFrame, type CardButton, type CardFrame } from './card-frame';
+import { renderCardFrame, type CardBackground, type CardButton, type CardFrame } from './card-frame';
+import { tintFor, tintTones } from '../app-tints';
 import { S } from '../cards/strings';
 import { volumeRow } from './media-volume';
 import { progressRow } from './media-progress';
@@ -76,6 +79,14 @@ function transportButtons(s: SourceResolue, remote: boolean):
   ];
 }
 
+/** What the card is drawn on, from the poster and the app alone: the poster when there is one,
+ *  else the app's tint when the app is known, else the theme. */
+export function mediaBackground(affiche: string | undefined, appli: string | undefined): CardBackground {
+  if (affiche !== undefined) return { kind: 'image', url: affiche };
+  const color = tintFor(appli);
+  return color !== undefined ? { kind: 'tint', color, tones: tintTones(color) } : { kind: 'theme' };
+}
+
 export function rendreCarteMedia(
   s: SourceResolue, maintenantMs: number, tones: ToneState, remote = false,
 ): TemplateResult {
@@ -106,7 +117,7 @@ export function mediaFrame(
     ...(s.sousTitre ? { subtitle: s.sousTitre } : {}),
     middle: html`${progressRow(s.progression, maintenantMs, agir, () => repeindre())}${volumeRow(s.volume, agir, () => repeindre())}`,
     buttons: transportButtons(s, remote),
-    background: s.affiche !== undefined ? { kind: 'image', url: s.affiche } : { kind: 'theme' },
+    background: mediaBackground(s.affiche, s.appli),
     tones,
     motion: { block: 'bloc:media', state: s.titre || s.nom, subtitle: 'detail:media-sous' },
   };

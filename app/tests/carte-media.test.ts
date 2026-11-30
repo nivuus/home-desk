@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { render } from 'lit';
-import { rendreCarteMedia, brancherMedia } from '../src/rendu/media';
+import { rendreCarteMedia, brancherMedia, mediaFrame, mediaBackground } from '../src/rendu/media';
+import { tintFor, tintTones } from '../src/app-tints';
 import { writeProgress, formatMediaTime, GLISSE_ATTR } from '../src/rendu/media-progress';
 import { OWN_GESTURE_ATTR } from '../src/stack/slide-bar';
 import { urlSure } from '../src/rendu/card-frame';
@@ -12,7 +13,7 @@ import type { SourceResolue } from '../src/media';
 import type { ToneState } from '../src/rendu/poster-sampler';
 import type { CardTones } from '../src/tones';
 import { PENDING_MS } from '../src/rendu/media-volume';
-import { POSTER_BLEED_PX, posterFilter } from '../src/poster-filter';
+import { POSTER_BLEED_PX, POSTER_BLUR_PX, posterFilter } from '../src/poster-filter';
 
 const BASE: SourceResolue = {
   nom: 'Télévision', piece: 'Chambre', joue: true, active: true, allumee: true,
@@ -446,5 +447,38 @@ describe('urlSure (poster hardening)', () => {
     expect(couche.style.opacity).toBe('');
     expect(proprietes("/x.png');opacity:0;--y:('"), `declarations: ${couche.getAttribute('style')}`)
       .toEqual(proprietes('/x.png'));
+  });
+});
+
+describe('media card — background: the poster, else the app\'s tint, else the theme', () => {
+  const NONE = { ...BASE, affiche: undefined };
+  it('is a function of the poster and the app alone', () => {
+    expect(mediaBackground('/p.png', 'YouTube')).toEqual({ kind: 'image', url: '/p.png' });
+    expect(mediaBackground(undefined, 'YouTube'))
+      .toEqual({ kind: 'tint', color: tintFor('youtube'), tones: tintTones(tintFor('youtube')!) });
+    expect(mediaBackground(undefined, 'Kodi')).toEqual({ kind: 'theme' });
+    expect(mediaBackground(undefined, undefined)).toEqual({ kind: 'theme' });
+  });
+  it('a pictureless YouTube card is painted with its tint and tones, no image layer, no filter', () => {
+    expect(mediaFrame({ ...NONE, appli: 'YouTube' }, 0, PENDING).background.kind).toBe('tint');
+    expect(mediaFrame({ ...NONE, appli: 'Kodi' }, 0, PENDING).background.kind).toBe('theme');
+    const c = rendre({ ...NONE, appli: 'YouTube' }, PENDING);
+    const t = tintTones(tintFor('youtube')!);
+    expect(c.getAttribute('style')).toContain(`background-color:${tintFor('youtube')}`);
+    expect(c.style.getPropertyValue('--mc-text')).toBe(t.text);
+    expect(c.style.getPropertyValue('--mc-primary')).toBe(t.primary);
+    expect(c.querySelector('.carte-image')).toBeNull();
+    expect(c.getAttribute('style')).not.toMatch(/filter/);
+    expect(c.classList.contains('avec-teinte')).toBe(true);
+    expect(rendre({ ...NONE, appli: 'Kodi' }, PENDING).getAttribute('style') ?? '').toBe('');
+  });
+  it('the motion identity changes with the tint, as it does with a poster', () => {
+    const etat = (s: SourceResolue) => rendre(s, PENDING).getAttribute('data-mvt-etat');
+    expect(etat({ ...NONE, appli: 'YouTube' })).not.toBe(etat({ ...NONE, appli: 'Kodi' }));
+    expect(etat({ ...NONE, appli: 'YouTube' })).not.toBe(etat({ ...NONE, appli: 'Netflix' }));
+  });
+  it('the poster is blurred 12 px and overhangs by three of them', () => {
+    expect(POSTER_BLUR_PX).toBe(12);
+    expect(POSTER_BLEED_PX).toBe(36);
   });
 });

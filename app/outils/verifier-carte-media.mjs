@@ -5,7 +5,8 @@
  *  the discs and the bars are derived from it (`src/tones.ts`), and it is dimmed only by the
  *  least amount that lifts light text to 5:1 when no tone reaches it otherwise. The rules and the painted-pixel
  *  measurement are shared with the stack check (`card-check.mjs`); this module poses the media
- *  card on the five test posters.
+ *  card on the five test posters, and without a poster on the tint of its app
+ *  (`src/app-tints.ts`), whose contrast is measured on the painted pixels like a poster's.
  *
  *  `mesurerCarteMedia` runs on any page that shows the card (the live pages of
  *  `verifier-rendu.mjs`, or the in-memory fixtures below); `autoTestCarteMedia` proves the check
@@ -48,6 +49,7 @@ import { rendreCarteMedia, mediaFrame } from './rendu/media';
 import { renderStack } from './rendu/stack';
 import { measureCard } from './boot/card-tones';
 import { computeTones, browserSampler } from './rendu/poster-sampler';
+import { tintFor } from './app-tints';
 const P = 'media_player.verifier_carte';
 const DECL = { nom: 'Musique', titre: [P], sousTitre: [P], affiche: [P],
   progression: [P], transport: [P], volume: [P] };
@@ -67,11 +69,14 @@ const TEXTS = {
 const OTHERS = (n) => Array.from({ length: n - 1 }, (_, i) => ({ key: 'essai:' + i, label: 'ESSAI',
   title: 'Carte ' + i, middle: '', buttons: [undefined, undefined, undefined],
   background: { kind: 'solid', token: 'neutral' } }));
-window.__poser = async (poster, { withoutDim = false, script = 'latin', top = 0, css = '', stack = 1 } = {}) => {
+window.__tint = tintFor;
+window.__poser = async (poster, { withoutDim = false, script = 'latin', top = 0, css = '', stack = 1, appName } = {}) => {
   const t = TEXTS[script];
   const etat = new Etat();
   etat.appliquer({ entity_id: P, state: 'playing', attributes: {
-    media_title: t.title, media_artist: t.artist, entity_picture: poster,
+    media_title: t.title, media_artist: t.artist,
+    // No poster: the card falls back on the app's tint (\`mediaBackground\`), drawn at once.
+    ...(poster !== null ? { entity_picture: poster } : {}), ...(appName !== undefined ? { app_name: appName } : {}),
     // At 0:00 the seek thumb sits right over the elapsed time: the worst case for its tone box.
     media_position: 0, media_duration: 245, volume_level: 0.5,
     supported_features: CAP.PAUSE | CAP.SEEK | CAP.PLAY | CAP.PRECEDENT | CAP.SUIVANT | CAP.VOLUME_SET } });
@@ -86,6 +91,7 @@ window.__poser = async (poster, { withoutDim = false, script = 'latin', top = 0,
     ? renderStack([mediaFrame(s, now, tones, true), ...OTHERS(stack)], 0)
     : rendreCarteMedia(s, now, tones, true));
   render(draw({ status: 'pending' }), app);
+  if (poster === null) return;
   const spec = measureCard(app.querySelector('.media'));
   const state = await computeTones(s.affiche, spec, browserSampler, location.origin);
   if (state.status !== 'ready') throw new Error('poster tones: ' + state.status);
@@ -102,6 +108,8 @@ const pass = (j) => j.ok;
  *  label, subtitle and times, and a label that wraps. A fallback font grew it past its budget. */
 const LINE_HEIGHT_NORMAL = `.media .etiquette, .media .sous-titre, .media-temps { line-height: normal !important; }
   .media .etiquette { white-space: normal !important; }`;
+/** A pictureless card is painted on its app's tint: \`seed\` is what it must actually show. */
+const tinted = (j, m) => j.ok && m.background === m.seed;
 const CASES = [
   ...['claire', 'moyenne', 'sombre', 'pastel'].map((poster) => ({
     poster, options: {}, expected: pass,
@@ -165,7 +173,25 @@ const CASES = [
   { poster: 'claire', options: { css: '.media .titre { opacity: .2 !important; }' },
     expected: (j, m) => !j.ok && m.boxes.some((b) => /titre/.test(b.cls) && b.ratio < 5),
     what: 'COUNTER-PROOF: a title faded by opacity must be flagged (the text is measured as painted)' },
+  ...['YouTube', 'Canal+', 'Plex'].map((app) => ({ poster: null, options: { appName: app }, expected: tinted,
+    what: `no poster, app "${app}": painted on its tint, every rule holds` })),
+  { poster: null, options: { appName: 'YouTube', css: '.carte.media { background-color: #ddd !important; }' },
+    expected: (j) => !j.ok && /text contrast under/.test(j.reason),
+    what: 'COUNTER-PROOF: the YouTube card on a light grey instead of its tint must be flagged' },
 ];
+
+/** Waits for a card drawn without a poster to be painted (two frames). */
+async function attendreCarteSansAffiche(page) {
+  await page.waitForSelector('.media');
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return true;
+}
+
+/** The card's painted background and the seed of its app, as \`#rrggbb\`. */
+const fondCarte = (page, app) => page.evaluate((a) => {
+  const hex = (c) => '#' + (c.match(/\d+/g) ?? []).slice(0, 3).map((v) => Number(v).toString(16).padStart(2, '0')).join('');
+  return { background: hex(getComputedStyle(document.querySelector('.media')).backgroundColor), seed: window.__tint(a) };
+}, app);
 
 /** 0 when every case came out as expected, 1 otherwise. */
 export async function autoTestCarteMedia(nav) {
@@ -179,9 +205,11 @@ export async function autoTestCarteMedia(nav) {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`${ORIGIN}/`);
-    await page.evaluate(([p, o]) => window.__poser(p, o), [`/affiche-${c.poster}.png`, c.options]);
-    const tinted = await attendreCarteTeintee(page);
+    const poster = c.poster === null ? null : `/affiche-${c.poster}.png`;
+    await page.evaluate(([p, o]) => window.__poser(p, o), [poster, c.options]);
+    const tinted = poster === null ? await attendreCarteSansAffiche(page) : await attendreCarteTeintee(page);
     const m = tinted ? await mesurerCarteMedia(page) : null;
+    if (m && poster === null) Object.assign(m, await fondCarte(page, c.options.appName));
     const j = tinted ? jugerCarte(m) : { ok: false, reason: 'the card never showed its poster' };
     const ok = errors.length === 0 && c.expected(j, m);
     if (!ok) failures++;
@@ -196,10 +224,11 @@ export async function autoTestCarteMedia(nav) {
     console.error(`${failures} media card case(s) did not come out as expected: the check has a blind spot.`);
     return 1;
   }
-  console.log('Media card auto-test passed: the five posters pass on their computed tones, the '
+  console.log('Media card auto-test passed: the five posters pass on their computed tones, '
+    + 'pictureless cards on their app\'s tint pass, the '
     + 'mid-tone one only through its dimming, a CJK card fits its budget, a stack keeps it with solid '
     + 'dots, and a row under the card, overlapping or low-contrast dots, the undimmed mid-tone poster, '
-    + 'the unblurred stripes, a plate behind a text, a white speaker or white previous/next icons '
+    + 'the unblurred stripes, a pictureless card off its app\'s tint, a plate behind a text, a white speaker or white previous/next icons '
     + 'on a light poster, a title faded by opacity, the line-height-normal card, the translucent '
     + 'disc, the see-through disc and the low-contrast icon are flagged.');
   return 0;

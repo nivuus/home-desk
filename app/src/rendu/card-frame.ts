@@ -8,12 +8,13 @@
  *
  *  Backgrounds: an image (the subject's own picture) shown blurred as a cover layer, dimmed only
  *  as much as its text needs (`poster-filter.ts`) and coloured through its tones
- *  (`poster-sampler.ts`); a solid colour named by a token (`cards.css`); or the theme's own
- *  colours. Never a gradient, never a plate behind a text. */
+ *  (`poster-sampler.ts`); a tint, a flat colour with tones computed by the same rules
+ *  (`app-tints.ts`); a solid colour named by a token (`cards.css`); or the theme's own colours. Never a gradient, never a plate behind a text. */
 import { html, type TemplateResult } from 'lit';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { live } from 'lit/directives/live.js';
 import type { ToneState } from './poster-sampler';
+import type { CardTones } from '../tones';
 import { POSTER_BLEED_PX, posterFilter } from '../poster-filter';
 import { icone } from './icones';
 import { cardPress, type CardPressHandlers, type HoldPress } from '../stack/swipe';
@@ -25,6 +26,9 @@ export type SolidToken = typeof SOLID_TOKENS[number];
 export type CardBackground =
   | { kind: 'image'; url: string }
   | { kind: 'solid'; token: SolidToken }           // a colour, never a gradient
+  /** A flat colour of ours (`app-tints.ts`, a pictureless media card) and its tones, painted
+   *  like an image card's but with no image layer: nothing to blur, nothing to dim. */
+  | { kind: 'tint'; color: string; tones: CardTones }
   /** The page's palette: an image card whose subject has no picture (a player without a poster)
    *  looks exactly like one whose picture is still being read. */
   | { kind: 'theme' };
@@ -49,7 +53,7 @@ export type CardButton = {
 export type CardFrame = {
   key: string; label: string; title: string; subtitle?: string;
   middle: TemplateResult; buttons: [CardButton?, CardButton?, CardButton?];
-  background: CardBackground; tones?: ToneState;   // only for 'image'
+  background: CardBackground; tones?: ToneState;   // only for 'image' (a tint carries its own)
   /** Motion-engine identity: the block key and state, and the subtitle's detail key. */
   motion?: { block: string; state?: string; subtitle?: string };
   /** Extra root classes, for a card's own styles (`media`). */
@@ -70,11 +74,10 @@ export function urlSure(u: string): string {
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
 }
 
-/** Image card colours as custom properties, set ONLY from ready tones: `cards.css` falls back on
- *  the theme for each one. The values are `hexFromArgb` output, never external text. */
-function toneStyle(tones: ToneState | undefined): string {
-  if (tones?.status !== 'ready') return '';
-  const t = tones.tones;
+/** Image and tint card colours as custom properties, set ONLY from ready tones: `cards.css`
+ *  falls back on the theme for each one. The values are `hexFromArgb` output, never external
+ *  text. */
+function toneStyle(t: CardTones): string {
   return `--mc-text:${t.text};--mc-primary:${t.primary};--mc-on-primary:${t.onPrimary};`
     + `--mc-secondary:${t.secondary};--mc-on-secondary:${t.onSecondary};`;
 }
@@ -142,14 +145,27 @@ function hash(text: string): string {
   return (h >>> 0).toString(36);
 }
 
-/** The card's motion state: what it names (or `shownState`), plus the picture it actually DRAWS.
- *  A poster is only drawn once its tones are ready, and the media card names its title alone: the
- *  picture arriving under the same title — tones ready, or a new poster — changed nothing the
- *  engine compares, and popped in at once instead of crossing (`mouvement/swap.ts`). */
-function motionState(f: CardFrame, imageUrl: string | undefined): string | undefined {
+/** The card's motion state: what it names (or `shownState`), plus the background it actually
+ *  DRAWS — the poster's URL, or the tint's colour. A poster is only drawn once its tones are
+ *  ready, and the media card names its title alone: the picture arriving under the same title —
+ *  tones ready, or a new poster — changed nothing the engine compares, and popped in at once
+ *  instead of crossing (`mouvement/swap.ts`). A tint that comes or goes (the app changes, a
+ *  poster replaces it) crosses the same way. */
+function motionState(f: CardFrame, drawn: string | undefined): string | undefined {
   if (f.motion === undefined) return undefined;
   const named = f.motion.state ?? shownState(f);
-  return imageUrl === undefined ? named : `${named}|${hash(imageUrl)}`;
+  return drawn === undefined ? named : `${named}|${hash(drawn)}`;
+}
+
+/** The inline style of the card's root for its background. A tint's colour is a literal of
+ *  ours (`app-tints.ts`), never external text. */
+function backgroundStyle(bg: CardBackground, tones: ToneState | undefined): string {
+  switch (bg.kind) {
+    case 'solid': return solidStyle(bg.token);
+    case 'image': return tones?.status === 'ready' ? toneStyle(tones.tones) : '';
+    case 'tint': return `background-color:${bg.color};${toneStyle(bg.tones)}`;
+    case 'theme': return '';
+  }
 }
 
 /** `position`: the stack's dots (`rendu/stack.ts`), drawn at the end of the label row so the
@@ -160,14 +176,15 @@ export function renderCardFrame(f: CardFrame, position?: TemplateResult): Templa
   // colours, same layout.
   const image = bg.kind === 'image' && f.tones?.status === 'ready'
     ? { url: bg.url, dim: f.tones.tones.dim } : undefined;
-  const style = bg.kind === 'solid' ? solidStyle(bg.token) : bg.kind === 'image' ? toneStyle(f.tones) : '';
+  const style = backgroundStyle(bg, f.tones);
+  const drawn = image?.url ?? (bg.kind === 'tint' ? bg.color : undefined);
   // `live`: the per-second tick turns a timer card late by writing this attribute between two
   // renders (`tictacMinuteurs`); compared with the DOM, never with the last value `lit` wrote, a
   // card that is no longer late (paused, a minute added) gets its colour back.
-  return html`<section class="carte ${f.className ?? ''} ${image !== undefined ? 'avec-image' : ''}"
+  return html`<section class="carte ${f.className ?? ''} ${image !== undefined ? 'avec-image' : ''} ${bg.kind === 'tint' ? 'avec-teinte' : ''}"
       style=${live(style)} data-zone="blocCentral" data-card=${f.key}
       data-mvt=${ifDefined(f.motion?.block)}
-      data-mvt-etat=${ifDefined(motionState(f, image?.url))}>
+      data-mvt-etat=${ifDefined(motionState(f, drawn))}>
     ${image !== undefined
       // A background layer, never an <img> in the flow: a replaced element would take part in the
       // layout, and `poster-sampler.ts` measures exactly this layer, blur included.
