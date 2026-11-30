@@ -12,7 +12,8 @@
 // an internal reconnection), which a double reproduces only if it already knows the answer.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { startScreen } from '../src/demarrage';
-import { Connexion, type Jetons } from '../src/connexion';
+import { Connexion } from '../src/connexion';
+import type { Jetons } from '../src/jetons';
 import { SEUIL_MUET_MS } from '../src/boot/constants';
 import { ecranVide } from './aides';
 

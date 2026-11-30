@@ -16,7 +16,8 @@
  *   - `boot/draw.ts` — `dessiner()`, with `boot/frame.ts`, `boot/subviews.ts` and `boot/home.ts`;
  *   - `boot/constants.ts` — cadences, delays and the monotonic clock. */
 import { render } from 'lit';
-import { Connexion, lireJetons, delaiReconnexion, type Jetons } from './connexion';
+import { Connexion, delaiReconnexion } from './connexion';
+import { lireJetons, type Jetons } from './jetons';
 import { intervalFnParDefaut, minuteurFnParDefaut } from './minuteurs';
 import type { Ecran } from './screen-types';
 import { resoudreAgencement } from './agencement';

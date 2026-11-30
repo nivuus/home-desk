@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { Connexion, RefusHA, lireJetons, doitRafraichir, rafraichir, delaiReconnexion } from '../src/connexion';
+import { Connexion, RefusHA, delaiReconnexion } from '../src/connexion';
+import { lireJetons, doitRafraichir, rafraichir } from '../src/jetons';
 
 const faux = (contenu: string | null) => ({ getItem: () => contenu, setItem: vi.fn() } as any);
 

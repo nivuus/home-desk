@@ -2,10 +2,7 @@
  *  frontend's localStorage: no token is ever written to a file or into a URL — /local/ is served
  *  WITHOUT authentication. */
 import { intervalFnParDefaut, minuteurFnParDefaut } from './minuteurs';
-
-export type Jetons = {
-  access_token: string; refresh_token: string; expires: number; clientId: string;
-};
+import { doitRafraichir, rafraichir, type Jetons } from './jetons';
 
 export type EvenementEtat = {
   entity_id: string; state: string; attributes: Record<string, unknown>;
@@ -58,45 +55,6 @@ export class RefusHA extends Error {
  *  above any real latency on the house network (the HA server is also the access point), well
  *  below the patience of whoever walks past a wall screen. */
 const DELAI_COMMANDE_MS = 15_000;
-
-const MARGE_MS = 5 * 60_000;
-
-export function lireJetons(stockage: Storage): Jetons | null {
-  try {
-    const brut = stockage.getItem('hassTokens');
-    if (!brut) return null;
-    const j = JSON.parse(brut);
-    return j && j.access_token ? j : null;
-  } catch {
-    return null;   // storage emptied or corrupt: a session will be asked for again
-  }
-}
-
-/** The access token expires in 30 minutes. Without a refresh, a wall screen dies silently after
- *  half an hour. */
-export function doitRafraichir(j: Jetons, maintenant: number): boolean {
-  return maintenant >= j.expires - MARGE_MS;
-}
-
-export async function rafraichir(
-  j: Jetons, fetchFn: typeof fetch, maintenant: number,
-): Promise<Jetons> {
-  const corps = new URLSearchParams({
-    grant_type: 'refresh_token', refresh_token: j.refresh_token, client_id: j.clientId,
-  });
-  const rep = await fetchFn('/auth/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: corps,
-  });
-  if (!rep.ok) throw new Error(`token refresh refused: ${rep.status}`);
-  const d = await rep.json();
-  return {
-    ...j,
-    access_token: d.access_token,
-    expires: maintenant + d.expires_in * 1000,
-  };
-}
 
 export function delaiReconnexion(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 30000);

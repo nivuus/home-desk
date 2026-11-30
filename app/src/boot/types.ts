@@ -1,7 +1,8 @@
 /** The two contracts a wall screen is started with: the connection it talks through, and the
  *  bag of injectable dependencies. Both exist so that the tests can start a real screen without a
  *  real WebSocket, a real clock or a real page reload. */
-import type { Jetons, EvenementEtat } from '../connexion';
+import type { EvenementEtat } from '../connexion';
+import type { Jetons } from '../jetons';
 import type { ConnexionAppelable } from '../interaction';
 import type { Ecran } from '../screen-types';
 import type { House, ListEntry, Result, TransportConfig } from '../configuration';

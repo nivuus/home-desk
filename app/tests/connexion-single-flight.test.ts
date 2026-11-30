@@ -7,7 +7,8 @@
  *  token — let a second one through: two sockets, the older one's handlers writing to the newer
  *  one, and an idle authenticated socket leaked on a device that runs for weeks. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Connexion, type Jetons } from '../src/connexion';
+import { Connexion } from '../src/connexion';
+import type { Jetons } from '../src/jetons';
 import { startScreen } from '../src/demarrage';
 import type { ConnexionLike } from '../src/demarrage';
 import { ecranVide } from './aides';

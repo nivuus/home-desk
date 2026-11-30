@@ -25,7 +25,7 @@ import { enterPantry } from './pantry';
 import { offersVacuumChoice, openVacuumChoice, wireVacuumView } from './vacuum';
 import { poserPointsInjection } from './test-hooks';
 import { subscribeSnoozes } from '../stack/snooze';
-import type { Jetons } from '../connexion';
+import type { Jetons } from '../jetons';
 import type { ScreenState } from './state';
 
 export function wireScreen(s: ScreenState, jetons: Jetons): void {
