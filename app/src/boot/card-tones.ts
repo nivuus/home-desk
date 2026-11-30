@@ -20,7 +20,8 @@
  *  An image that comes to a card already on screen WITHOUT one (the YouTube thumbnail found for
  *  a card on its app tint) follows the same rule: the card keeps what it showed (`plain`, its
  *  tint or solid background) while the image is read, then swaps once to the image with its
- *  tones — never through the theme card in between. */
+ *  tones — never through the theme card in between. If that image then cannot be read (a
+ *  thumbnail answered 502), the card simply stays on `plain`. */
 import type { Box } from '../tones';
 import type { CardBackground } from '../rendu/card-frame';
 import { cacheKey, tonesFor, type CardSpec, type ToneState } from '../rendu/poster-sampler';
@@ -42,13 +43,18 @@ const NO_IMAGE: ToneState = { status: 'pending' };
  *  card), without asking, until this card has been measured. Then `wanted` once its tones are
  *  ready; while they are still being read, what the card already shows: its previous image with
  *  its own tones, or `plain` (what the card draws without an image) when it showed none. An
- *  image that cannot be read paints the theme card. */
+ *  image that cannot be read paints `plain` too when the card has no other image of its own (it
+ *  showed none, or only this one); replacing an earlier image, it paints the theme card. */
 export function imageToPaint(
   key: string, wanted: string, measured: MeasuredCard | null, plain: Painted,
 ): Painted {
   const paint = (url: string, tones: ToneState) => ({ background: { kind: 'image' as const, url }, tones });
   if (measured === null || measured.key !== key) return paint(wanted, NO_IMAGE);
   const next = tonesFor(wanted, measured.spec);
+  // An image that cannot be read is never drawn (`card-frame.ts`): with no other image of its own
+  // to keep, the card shows what it draws without one, never the theme card.
+  const unreadable = next.status === 'unreadable' || next.status === 'failed';
+  if (unreadable && (measured.url === null || measured.url === wanted)) return plain;
   if (next.status !== 'pending' || measured.url === wanted) return paint(wanted, next);
   if (measured.url === null) return plain;
   const shown = tonesFor(measured.url, measured.spec);

@@ -9,7 +9,7 @@ vi.mock('../src/rendu/poster-sampler', async (original) => ({
   tonesFor,
 }));
 
-const { imageToPaint, measureCard, afterCardPaint, afterPlainCardPaint } = await import('../src/boot/card-tones');
+const { imageToPaint, measureCard, afterCardPaint, afterPlainCardPaint, NEUTRAL } = await import('../src/boot/card-tones');
 
 const SOURCE = { nom: 'Musique', titre: 'Nude', affiche: '/api/vignette?url=a' } as SourceResolue;
 const SPEC = { w: 311, h: 260, boxes: [{ x: 16, y: 12, w: 80, h: 15 }] };
@@ -111,6 +111,40 @@ describe('imageToPaint', () => {
     byUrl({ [NEW]: fresh });
     expect(imageToPaint(KEY, NEW, { key: KEY, url: null, spec: SPEC }, PLAIN))
       .toEqual({ background: { kind: 'image', url: NEW }, tones: fresh });
+  });
+
+  // Final review, finding 4: a thumbnail the server answered but that fails to load (502) turned
+  // the card on its tint into the theme card. With no image of its own to keep, an image that
+  // cannot be read leaves the card on what it draws without one.
+  it('an image that cannot be read, on a card shown without an image, keeps the plain background', () => {
+    for (const status of ['failed', 'unreadable']) {
+      byUrl({ [NEW]: { status } });
+      expect(imageToPaint(KEY, NEW, { key: KEY, url: null, spec: SPEC }, PLAIN)).toBe(PLAIN);
+    }
+  });
+
+  it('an image that cannot be read on its first appearance falls back on the plain background', () => {
+    // First paint: pending (not measured yet), so the card was measured WITH that image.
+    for (const status of ['failed', 'unreadable']) {
+      byUrl({ [NEW]: { status } });
+      expect(imageToPaint(KEY, NEW, { key: KEY, url: NEW, spec: SPEC }, PLAIN)).toBe(PLAIN);
+    }
+  });
+
+  it('the meal, vacuum and printer cards keep their neutral background for an unreadable image', () => {
+    byUrl({ [NEW]: { status: 'unreadable' } });
+    expect(imageToPaint('repas', NEW, { key: 'repas', url: NEW, spec: SPEC }, NEUTRAL)).toBe(NEUTRAL);
+    expect(imageToPaint('repas', NEW, { key: 'repas', url: null, spec: SPEC }, NEUTRAL)).toBe(NEUTRAL);
+  });
+
+  it('the plain paint is stable: measured plain again, the next paint is plain again', () => {
+    byUrl({ [NEW]: { status: 'failed' } });
+    const { s } = screen(card());
+    s.measuredCard = { key: KEY, url: NEW, spec: SPEC };
+    expect(imageToPaint(KEY, NEW, s.measuredCard, PLAIN)).toBe(PLAIN);
+    afterPlainCardPaint(s, KEY);
+    expect(s.measuredCard).toEqual({ key: KEY, url: null, spec: SPEC });
+    expect(imageToPaint(KEY, NEW, s.measuredCard, PLAIN)).toBe(PLAIN);
   });
 
   it('another card measured without an image lends nothing: pending, as on a first appearance', () => {
