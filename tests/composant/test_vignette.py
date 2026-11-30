@@ -26,7 +26,7 @@ from homeassistant.components.image import ImageEntity
 from homeassistant.components.media_player import MediaPlayerEntity, MediaPlayerState
 from homeassistant.setup import async_setup_component
 from PIL import Image
-from pytest_homeassistant_custom_component.common import setup_test_component_platform
+from pytest_homeassistant.common import setup_test_component_platform
 
 import custom_components.vignette as vignette
 
