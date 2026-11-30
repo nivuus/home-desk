@@ -50,6 +50,7 @@ import { renderStack } from './rendu/stack';
 import { measureCard } from './boot/card-tones';
 import { computeTones, browserSampler } from './rendu/poster-sampler';
 import { tintFor } from './app-tints';
+import { hideClampedInk } from './rendu/clamp-ink';
 const P = 'media_player.verifier_carte';
 const DECL = { nom: 'Musique', titre: [P], sousTitre: [P], affiche: [P],
   progression: [P], transport: [P], volume: [P] };
@@ -64,6 +65,11 @@ const TEXTS = {
       + "derriere la buanderie, juste avant l'escalier qui descend a la cave voutee",
     title: '夜に駆ける — 二行に収まらないほど長い曲名をここに書いて、カードの高さを確かめる',
     artist: '坂本龍一と東京フィルハーモニー交響楽団' },
+  // Nothing but capitals with marks above, stacked ones included: whatever the line breaks, the
+  // first hidden line starts with ink that rises above its line box.
+  marks: { piece: 'Salon',
+    title: 'ỖẪẰ ÉÊÈ '.repeat(12),
+    artist: 'Doc Seven' },
 };
 /** \`stack\` cards in all: the media card first, then plain solid ones (\`renderStack\`). */
 const OTHERS = (n) => Array.from({ length: n - 1 }, (_, i) => ({ key: 'essai:' + i, label: 'ESSAI',
@@ -91,12 +97,36 @@ window.__poser = async (poster, { withoutDim = false, script = 'latin', top = 0,
     ? renderStack([mediaFrame(s, now, tones, true), ...OTHERS(stack)], 0)
     : rendreCarteMedia(s, now, tones, true));
   render(draw({ status: 'pending' }), app);
+  hideClampedInk(app);   // as \`dessiner()\` does after every paint
   if (poster === null) return;
   const spec = measureCard(app.querySelector('.media'));
   const state = await computeTones(s.affiche, spec, browserSampler, location.origin);
   if (state.status !== 'ready') throw new Error('poster tones: ' + state.status);
   const tones = withoutDim ? { status: 'ready', tones: { ...state.tones, dim: 1 } } : state;
   render(draw(tones), app);
+  hideClampedInk(app);
+};
+/** Rewrites the title as its own ground truth: the text from the first hidden line on in a
+ *  \`visibility: hidden\` span — same layout, no ink past the clamp. That line is found by
+ *  hit-testing it with the clamp lifted for a moment (the clamp only cuts after the lines are
+ *  broken, so the breaks are the same), independently of \`clamp-ink.ts\`. Returns the hidden text. */
+window.__verite = () => {
+  const el = document.querySelector('.media .titre');
+  const lh = parseFloat(getComputedStyle(el).lineHeight);
+  el.style.cssText = 'display: block; -webkit-line-clamp: none; overflow: visible;';
+  const b = el.getBoundingClientRect();
+  const caret = document.caretRangeFromPoint(b.left + 1, b.top + 2.5 * lh);
+  el.style.cssText = '';
+  const node = caret.startContainer;
+  if (!el.contains(node)) throw new Error('ground truth: the third line was not hit');
+  const at = caret.startOffset;
+  const hidden = document.createElement('span');
+  hidden.style.visibility = 'hidden';
+  hidden.textContent = node.data.slice(at);
+  node.data = node.data.slice(0, at);
+  node.after(hidden);
+  CSS.highlights.clear();
+  return hidden.textContent;
 };
 `;
   return bundlePage(entry, { sourcefile: 'carte.ts',
@@ -193,6 +223,37 @@ const fondCarte = (page, app) => page.evaluate((a) => {
   return { background: hex(getComputedStyle(document.querySelector('.media')).backgroundColor), seed: window.__tint(a) };
 }, app);
 
+/** The title's pixels, the card being painted on its tint. */
+const titrePixels = async (page) => page.locator('.media .titre').screenshot();
+
+/** The ink of the lines the title clamp hides (`rendu/clamp-ink.ts`): the clamped title must paint
+ *  exactly what its ground truth paints (the hidden text made invisible), and the same title without
+ *  the fix must not — the proof the comparison sees the marks at all. Returns the failures. */
+async function autoTestClampInk(ctx) {
+  const cases = [
+    { fix: true, what: 'title clamp: no ink of the hidden third line (accented and stacked capitals) shows' },
+    { fix: false, what: 'COUNTER-PROOF: the same title without the highlight paints the hidden line\'s marks' },
+  ];
+  let failures = 0;
+  for (const c of cases) {
+    const page = await ctx.newPage();
+    await page.goto(`${ORIGIN}/`);
+    await page.evaluate(() => window.__poser(null, { appName: 'YouTube', script: 'marks' }));
+    await attendreCarteSansAffiche(page);
+    if (!c.fix) await page.evaluate(() => CSS.highlights.clear());
+    const painted = await titrePixels(page);
+    const hidden = await page.evaluate(() => window.__verite());
+    const truth = await titrePixels(page);
+    const same = Buffer.compare(painted, truth) === 0;
+    const ok = c.fix ? same : !same;
+    if (!ok) failures++;
+    console.log(`  ${ok ? '✓' : '✗'} ${c.what}`);
+    console.log(`      hidden from "${hidden.slice(0, 12)}…": ${same ? 'same pixels as the ground truth' : 'pixels differ from the ground truth'}`);
+    await page.close();
+  }
+  return failures;
+}
+
 /** 0 when every case came out as expected, 1 otherwise. */
 export async function autoTestCarteMedia(nav) {
   console.log('Media card auto-test on the blurred poster (painted pixels, the real card from `src/`):');
@@ -218,6 +279,7 @@ export async function autoTestCarteMedia(nav) {
       + `${errors.length ? ` — page errors: ${errors.join(' | ')}` : ''}`);
     await page.close();
   }
+  failures += await autoTestClampInk(ctx);
   await ctx.close();
   console.log('');
   if (failures) {
@@ -229,7 +291,7 @@ export async function autoTestCarteMedia(nav) {
     + 'mid-tone one only through its dimming, a CJK card fits its budget, a stack keeps it with solid '
     + 'dots, and a row under the card, overlapping or low-contrast dots, the undimmed mid-tone poster, '
     + 'the unblurred stripes, a pictureless card off its app\'s tint, a plate behind a text, a white speaker or white previous/next icons '
-    + 'on a light poster, a title faded by opacity, the line-height-normal card, the translucent '
+    + 'on a light poster, a title faded by opacity, the line-height-normal card, the hidden title line\'s marks, the translucent '
     + 'disc, the see-through disc and the low-contrast icon are flagged.');
   return 0;
 }

@@ -9,6 +9,7 @@ import { brancherAppuiMaison, brancherGesteMaison } from '../rendu/maison';
 import { brancherCochageTaches } from '../rendu/taches';
 import { brancherMedia } from '../rendu/media';
 import { brancherMiniature } from '../youtube-thumb';
+import { hideClampedInk } from '../rendu/clamp-ink';
 import { onTonesReady } from '../rendu/poster-sampler';
 import { wireCardActions } from '../cards/actions';
 import { ENTITE_ENTRETIEN } from '../rendu/defaut';
@@ -151,6 +152,8 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
   // repaints, and its tones then arrive through `onTonesReady` like a poster's.
   brancherMiniature(s.cx, s.dessiner);
   onTonesReady(s.dessiner);
+  // A font that finishes loading moves the line breaks: the clamped ink is placed again.
+  document.fonts?.addEventListener('loadingdone', () => hideClampedInk(s.racine));
   wireCardActions(agir);
   brancherMinuteurs(s, agir);
   brancherClim(s, agir);
