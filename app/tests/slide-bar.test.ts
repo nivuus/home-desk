@@ -109,13 +109,14 @@ describe('slideBar', () => {
     expect(onEnd).toHaveBeenCalledWith(0.7, true);
   });
 
-  it('a drag whose release never comes ends after DELAI_SECOURS_MS, and frees the bar', () => {
+  it('a drag whose release never comes ends DELAI_SECOURS_MS after its last move, and frees the bar', () => {
     vi.useFakeTimers();
     try {
       const el = bar(0.2);
       el.dispatchEvent(pe('pointerdown', 100));
-      el.dispatchEvent(pe('pointermove', 100 + WIDTH / 2));  // release lost by the WebView
       vi.advanceTimersByTime(DELAI_SECOURS_MS - 1);
+      el.dispatchEvent(pe('pointermove', 100 + WIDTH / 2));  // release lost by the WebView
+      vi.advanceTimersByTime(DELAI_SECOURS_MS - 1);          // counted from the last move
       expect(onEnd).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
       expect(onEnd).toHaveBeenCalledTimes(1);
@@ -125,6 +126,24 @@ describe('slideBar', () => {
       el.dispatchEvent(pe('pointerdown', 100));
       el.dispatchEvent(pe('pointerup', 100));
       expect(onEnd).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a drag that keeps moving is never cut by the safety delay', () => {
+    vi.useFakeTimers();
+    try {
+      const el = bar(0.2);
+      el.dispatchEvent(pe('pointerdown', 100));
+      for (let s = 1; s <= 8; s++) {                         // an 8 s scrub, one move a second
+        vi.advanceTimersByTime(1_000);
+        el.dispatchEvent(pe('pointermove', 100 + (WIDTH / 16) * s));
+      }
+      expect(onEnd).not.toHaveBeenCalled();
+      el.dispatchEvent(pe('pointerup', 100 + WIDTH / 2));
+      expect(onEnd).toHaveBeenCalledTimes(1);
+      expect(onEnd).toHaveBeenCalledWith(0.7, true);
+      vi.advanceTimersByTime(DELAI_SECOURS_MS);
+      expect(onEnd).toHaveBeenCalledTimes(1);
     } finally { vi.useRealTimers(); }
   });
 

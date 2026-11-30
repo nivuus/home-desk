@@ -49,8 +49,8 @@ type Drag = {
 const drags = new WeakMap<Element, Drag>();
 
 /** The handlers of a bar (bound on the bar itself: `e.currentTarget`). Nothing happens until the
- *  finger travels `SEUIL_PX`; a release the WebView never delivers ends the drag after
- *  `DELAI_SECOURS_MS`. */
+ *  finger travels `SEUIL_PX`; a release the WebView never delivers ends the drag
+ *  `DELAI_SECOURS_MS` after its last move. */
 export function slideBar(
   o: SlideOptions,
   // Injectable like `attachSwipe`'s, for the safety net.
@@ -63,6 +63,9 @@ export function slideBar(
     drags.delete(b);
     d.o.onEnd(d.value, d.moved);
   };
+  /** The safety net: a release the WebView never delivers ends the drag `DELAI_SECOURS_MS` after
+   *  the bar's last move (or its contact). */
+  const arm = (b: Element) => minuteurFn(() => { const d = drags.get(b); if (d) finish(b, d); }, DELAI_SECOURS_MS);
   /** The open drag of this bar if `e` is its own pointer's, adopting this render's options. */
   const own = (e: PointerEvent): [Element, Drag] | null => {
     const b = e.currentTarget as Element;
@@ -78,15 +81,17 @@ export function slideBar(
       const start = o.start();
       const d: Drag = {
         id: e.pointerId, x0: e.clientX, y0: e.clientY, width: b.getBoundingClientRect().width,
-        start, value: start, moved: false, o,
-        safety: minuteurFn(() => finish(b, d), DELAI_SECOURS_MS),
+        start, value: start, moved: false, o, safety: arm(b),
       };
       drags.set(b, d);
     },
     onpointermove(e) {
       const mine = own(e);
       if (mine === null) return;
-      const [, d] = mine;
+      const [b, d] = mine;
+      // The safety measures silence, not the drag's length: a long scrub is never cut.
+      clearTimeout(d.safety);
+      d.safety = arm(b);
       const dx = e.clientX - d.x0;
       if (!d.moved && Math.hypot(dx, e.clientY - d.y0) < SEUIL_PX) return;
       d.moved = true;
