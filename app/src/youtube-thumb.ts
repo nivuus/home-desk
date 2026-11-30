@@ -5,14 +5,17 @@
  *  thumbnail same-origin (`/api/youtube_miniature/<id>`), so the card reads it like any poster
  *  (`boot/card-tones.ts`).
  *
- *  One request per (title, subtitle) pair for the lifetime of the page. The texts are sent as
- *  Home Assistant published them, whatever their script: the integration folds them (NFC,
- *  casefold, whitespace) for its match. A pair with no picture — none found, a malformed answer,
- *  a refused command (`unknown_command` when the integration is not loaded) or a failed one — is
- *  remembered as such and never asked again: the card stays on its app tint, which is the
- *  designed look of a pictureless YouTube card, not a fault to report. */
+ *  At most one request in flight per (title, subtitle) pair. The texts are sent as Home
+ *  Assistant published them, whatever their script: the integration folds them (NFC, casefold,
+ *  whitespace) for its match. Only a DEFINITIVE answer is remembered for the lifetime of the
+ *  page: a URL, no picture (`{url: null}`, or a malformed answer), or `unknown_command` (the
+ *  integration is not loaded). A transient failure — no socket, no answer in time, any other
+ *  refusal — forgets the pair, so the next render of the card asks again; there is no timer of
+ *  its own, so a failing server is asked at most once per render. A card without a picture stays
+ *  on its app tint, the designed look of a pictureless YouTube card, not a fault to report. */
 import type { ConnexionLike } from './boot/types';
 import { appKey } from './app-tints';
+import { RefusHA } from './connexion';
 
 const COMMAND = 'youtube_miniature/rechercher';
 const YOUTUBE = 'youtube';
@@ -61,8 +64,10 @@ export function miniatureFor(
       w.pairs.set(key, url);
       if (url !== null) w.repaint();
     },
-    // Every failure is "no picture" for this pair (see the module comment).
-    () => { w.pairs.set(key, null); },
+    (error: unknown) => {
+      if (error instanceof RefusHA && error.code === 'unknown_command') w.pairs.set(key, null);
+      else w.pairs.delete(key);   // transient: the next render asks again
+    },
   );
   return undefined;
 }

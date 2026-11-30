@@ -78,7 +78,6 @@ describe('miniatureFor — answers', () => {
   it.each([
     ['no picture', (a: Answer) => a.resolve({ url: null })],
     ['a malformed answer', (a: Answer) => a.resolve({ url: 42 })],
-    ['a rejection', (a: Answer) => a.reject(new Error('websocket indisponible'))],
     ['the component not loaded', (a: Answer) => a.reject(new RefusHA('unknown_command', 'Unknown command.'))],
   ])('%s: no picture, no repaint, never retried, silently', async (_name, settle) => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -93,5 +92,28 @@ describe('miniatureFor — answers', () => {
     expect(warn).not.toHaveBeenCalled();
     error.mockRestore();
     warn.mockRestore();
+  });
+
+  it.each([
+    ['no socket', () => new Error('websocket indisponible')],
+    ['no answer in time', () => new RefusHA('delai_depasse', 'no answer in 15 s')],
+    ['another refusal', () => new RefusHA('home_assistant_error', 'boom')],
+  ])('%s is transient: the next call asks again, and a later success shows the picture', async (_name, error) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    miniatureFor('YouTube', 'Song', 'Channel');
+    c.answers[0].reject(error());
+    await flush();
+    expect(repaint).not.toHaveBeenCalled();
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(1);   // no timer-driven retry
+    expect(miniatureFor('YouTube', 'Song', 'Channel')).toBeUndefined();
+    expect(miniatureFor('YouTube', 'Song', 'Channel')).toBeUndefined();
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(2);   // one in flight at a time
+    c.answers[1].resolve({ url: '/api/youtube_miniature/dQw4w9WgXcQ' });
+    await flush();
+    expect(repaint).toHaveBeenCalledTimes(1);
+    expect(miniatureFor('YouTube', 'Song', 'Channel')).toBe('/api/youtube_miniature/dQw4w9WgXcQ');
+    expect(c.envoyerCommande).toHaveBeenCalledTimes(2);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 });

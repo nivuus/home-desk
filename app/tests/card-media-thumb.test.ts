@@ -74,6 +74,19 @@ describe('media card — YouTube thumbnail', () => {
     expect(repaint).not.toHaveBeenCalled();
   });
 
+  it('a transient failure is asked again on the next render, then shows the image', async () => {
+    paint();
+    fail(new Error('websocket indisponible'));
+    await flush();
+    expect(paint().background.kind).toBe('tint');
+    expect(envoyerCommande).toHaveBeenCalledTimes(2);
+    expect(paint().background.kind).toBe('tint');
+    expect(envoyerCommande).toHaveBeenCalledTimes(2);
+    answer({ url: URL_FOUND });
+    await flush();
+    expect(paint().background).toEqual({ kind: 'image', url: URL_FOUND });
+  });
+
   it('the bare media card draws the thumbnail too', async () => {
     mediaFrame(video, 0, { status: 'pending' });
     answer({ url: URL_FOUND });
