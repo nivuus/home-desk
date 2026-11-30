@@ -39,7 +39,7 @@ export function frame(card: Card, f: Frame, s: ScreenState): CardFrame {
   // is read; the YouTube thumbnail is a poster like any other (`posterOf`), and a card on its tint
   // keeps the tint until the thumbnail is read. No poster: the tint or theme card.
   const poster = posterOf(src);
-  const plain: Painted = { background: mediaBackground(undefined, src.appli) };
+  const plain: Painted = { background: mediaBackground(undefined, src.app) };
   const image = poster === undefined ? plain : imageToPaint(card.key, poster, s.measuredCard, plain);
   return { ...mediaFrame(src, f.maintenantMs, image.tones ?? { status: 'pending' }, remote), ...image, key: card.key };
 }

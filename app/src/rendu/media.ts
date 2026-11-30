@@ -88,14 +88,14 @@ function transportButtons(s: SourceResolue, remote: boolean):
  *  (`youtube-thumb.ts`) — asked only when the player gives none. Read by `mediaFrame` for the
  *  background and by the stack card (`cards/media.ts`) for its tones, so both see one picture. */
 export function posterOf(s: SourceResolue): string | undefined {
-  return s.affiche ?? miniatureFor(s.appli, s.titre, s.sousTitre);
+  return s.affiche ?? miniatureFor(s.app, s.titre, s.sousTitre);   // policy: allow-fr (legacy `SourceResolue` fields)
 }
 
 /** What the card is drawn on, from the poster and the app alone: the poster when there is one,
  *  else the app's tint when the app is known, else the theme. */
-export function mediaBackground(affiche: string | undefined, appli: string | undefined): CardBackground {
-  if (affiche !== undefined) return { kind: 'image', url: affiche };
-  const color = tintFor(appli);
+export function mediaBackground(poster: string | undefined, app: string | undefined): CardBackground {
+  if (poster !== undefined) return { kind: 'image', url: poster };
+  const color = tintFor(app);
   return color !== undefined ? { kind: 'tint', color, tones: tintTones(color) } : { kind: 'theme' };
 }
 
@@ -104,7 +104,7 @@ export function mediaBackground(affiche: string | undefined, appli: string | und
  *  `app_name`, `media.ts`): the app is never named twice. Text from Home Assistant, compared
  *  exactly and never translated nor transformed (`dir="auto"` on the label). */
 function mediaLabel(s: SourceResolue): string {
-  const what = s.appli !== undefined && s.appli !== s.titre ? s.appli : s.nom;
+  const what = s.app !== undefined && s.app !== s.titre ? s.app : s.nom;
   return s.piece ? `${s.piece}${t().separator}${what}` : what;
 }
 
@@ -136,7 +136,7 @@ export function mediaFrame(
     ...(s.sousTitre ? { subtitle: s.sousTitre } : {}),
     middle: html`${progressRow(s.progression, maintenantMs, agir, () => repeindre())}${volumeRow(s.volume, agir, () => repeindre())}`,
     buttons: transportButtons(s, remote),
-    background: mediaBackground(posterOf(s), s.appli),
+    background: mediaBackground(posterOf(s), s.app),
     tones,
     motion: { block: 'bloc:media', state: s.titre || s.nom, subtitle: 'detail:media-sous' },
   };

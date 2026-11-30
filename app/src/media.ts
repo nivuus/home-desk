@@ -67,7 +67,7 @@ export type SourceResolue = {
   /** The app that plays: `app_name` of the entity the title was read on (none when that entity
    *  names no app), or, when no entity has a title, of the first usable `titre` entity that names
    *  one. What the card's label names after the room. Passed through untouched, in any script. */
-  appli?: string;
+  app?: string;
   /** True when an entity of `titre`/`progression`/`transport` is in `ACTIVE_STATES`
    *  (`paused` excluded, unlike `joue`). */
   active: boolean;
@@ -87,7 +87,7 @@ export type SourceResolue = {
     /** The entity the progress was read on: the one a seek goes to. */
     entite: string;
     /** That entity declares `SEEK` and the track has a duration (a live stream has none). */
-    peutChercher: boolean;
+    canSeek: boolean;
   };
   transport?: {
     entite: string; peutPause: boolean; peutPrecedent: boolean; peutSuivant: boolean;
@@ -186,10 +186,10 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
     const title = texte(e.attributs['media_title']);
     return title === undefined ? undefined : { title, app: texte(e.attributs['app_name']) };
   });
-  const appli = titled !== undefined
+  const app = titled !== undefined
     ? titled.app
     : premier(etat, decl.titre, (e) => texte(e.attributs['app_name']));
-  const titre = titled?.title ?? appli ?? '';
+  const titre = titled?.title ?? app ?? '';
   const sousTitre = premier(etat, decl.sousTitre, (e) =>
     texte(e.attributs['media_series_title']) ?? texte(e.attributs['media_artist'])) ?? '';
   const affiche = vignetter(premier(etat, decl.affiche, (e) => texte(e.attributs['entity_picture'])));
@@ -214,7 +214,7 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
       avance: e.etat === 'playing',
       entite,
       // `duree > 0` already holds here; it is restated so the rule reads whole where it is made.
-      peutChercher: (capacites(e) & CAP.SEEK) !== 0 && duree > 0,
+      canSeek: (capacites(e) & CAP.SEEK) !== 0 && duree > 0,
     };
   });
   // Correctif tâche 16 (défaut constaté à l'écran le 2026-08-03 20:44, film en cours) : `enLecture`
@@ -253,5 +253,5 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
     return { entite: id, niveau: undefined, parPas: true };
   });
 
-  return { nom: decl.nom, piece: decl.piece, ...(appli !== undefined ? { appli } : {}), joue, active, allumee, titre, sousTitre, affiche, progression, transport, volume };
+  return { nom: decl.nom, piece: decl.piece, ...(app !== undefined ? { app } : {}), joue, active, allumee, titre, sousTitre, affiche, progression, transport, volume };   // policy: allow-fr (legacy `SourceResolue` fields)
 }

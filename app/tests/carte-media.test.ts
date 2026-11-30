@@ -20,7 +20,7 @@ const BASE: SourceResolue = {
   titre: 'Les trois Mousquetaires', sousTitre: 'Ash vs Evil Dead',
   affiche: '/api/vignette?url=abc',
   // Without `majLe`, no catch-up: the card sits exactly on the raw position.
-  progression: { position: 300, duree: 1200, avance: true, entite: 'media_player.plex', peutChercher: false },
+  progression: { position: 300, duree: 1200, avance: true, entite: 'media_player.plex', canSeek: false },
   transport: { entite: 'media_player.tv', peutPause: true, peutLecture: true, peutPrecedent: true,
                peutSuivant: true, enLecture: true },
   volume: { entite: 'media_player.philips', niveau: 0.4, parPas: false },
@@ -45,7 +45,7 @@ describe('media card — layout', () => {
   const label = (s: SourceResolue) => rendre(s).querySelector('.etiquette')!.textContent;
 
   it('label names the room and the app that plays', () => {
-    expect(label({ ...BASE, appli: 'YouTube' })).toBe('Chambre · YouTube');
+    expect(label({ ...BASE, app: 'YouTube' })).toBe('Chambre · YouTube');
   });
 
   it('label falls back on the source name without an app', () => {
@@ -53,12 +53,12 @@ describe('media card — layout', () => {
   });
 
   it('label is the app (or the source) alone without a room', () => {
-    expect(label({ ...BASE, piece: undefined, appli: 'YouTube' })).toBe('YouTube');
+    expect(label({ ...BASE, piece: undefined, app: 'YouTube' })).toBe('YouTube');
     expect(label({ ...BASE, piece: undefined })).toBe('Télévision');
   });
 
   it('label text passes through untouched, whatever its script', () => {
-    expect(label({ ...BASE, piece: '夜のリビング', appli: 'YouTube' })).toBe('夜のリビング · YouTube');
+    expect(label({ ...BASE, piece: '夜のリビング', app: 'YouTube' })).toBe('夜のリビング · YouTube');
   });
 
   it('keeps the two-line clamp on the title', () => {
@@ -350,7 +350,7 @@ describe('media card — actions', () => {
 
 /** A seekable track of 245 s, paused at 61 s: no clock moves the start under the test. */
 const SEEKABLE: SourceResolue = { ...BASE, progression: {
-  position: 61, duree: 245, avance: false, entite: 'media_player.plex', peutChercher: true } };
+  position: 61, duree: 245, avance: false, entite: 'media_player.plex', canSeek: true } };
 
 describe('media card — seeking', () => {
   const piste = (c: HTMLElement) => c.querySelector<HTMLElement>('.media-seek-piste');
@@ -363,7 +363,7 @@ describe('media card — seeking', () => {
     expect(piste(c)!.querySelector('.media-seek-pouce')).not.toBeNull();
   });
 
-  it('without peutChercher: no thumb, no own gesture', () => {
+  it('without canSeek: no thumb, no own gesture', () => {
     const c = rendre(BASE);
     expect(c.querySelector('.media-progression')!.hasAttribute(OWN_GESTURE_ATTR)).toBe(false);
     expect(piste(c)).toBeNull();
@@ -460,9 +460,9 @@ describe('media card — background: the poster, else the app\'s tint, else the 
     expect(mediaBackground(undefined, undefined)).toEqual({ kind: 'theme' });
   });
   it('a pictureless YouTube card is painted with its tint and tones, no image layer, no filter', () => {
-    expect(mediaFrame({ ...NONE, appli: 'YouTube' }, 0, PENDING).background.kind).toBe('tint');
-    expect(mediaFrame({ ...NONE, appli: 'Kodi' }, 0, PENDING).background.kind).toBe('theme');
-    const c = rendre({ ...NONE, appli: 'YouTube' }, PENDING);
+    expect(mediaFrame({ ...NONE, app: 'YouTube' }, 0, PENDING).background.kind).toBe('tint');
+    expect(mediaFrame({ ...NONE, app: 'Kodi' }, 0, PENDING).background.kind).toBe('theme');
+    const c = rendre({ ...NONE, app: 'YouTube' }, PENDING);
     const t = tintTones(tintFor('youtube')!);
     expect(c.getAttribute('style')).toContain(`background-color:${tintFor('youtube')}`);
     expect(c.style.getPropertyValue('--mc-text')).toBe(t.text);
@@ -470,12 +470,12 @@ describe('media card — background: the poster, else the app\'s tint, else the 
     expect(c.querySelector('.carte-image')).toBeNull();
     expect(c.getAttribute('style')).not.toMatch(/filter/);
     expect(c.classList.contains('avec-teinte')).toBe(true);
-    expect(rendre({ ...NONE, appli: 'Kodi' }, PENDING).getAttribute('style') ?? '').toBe('');
+    expect(rendre({ ...NONE, app: 'Kodi' }, PENDING).getAttribute('style') ?? '').toBe('');
   });
   it('the motion identity changes with the tint, as it does with a poster', () => {
     const etat = (s: SourceResolue) => rendre(s, PENDING).getAttribute('data-mvt-etat');
-    expect(etat({ ...NONE, appli: 'YouTube' })).not.toBe(etat({ ...NONE, appli: 'Kodi' }));
-    expect(etat({ ...NONE, appli: 'YouTube' })).not.toBe(etat({ ...NONE, appli: 'Netflix' }));
+    expect(etat({ ...NONE, app: 'YouTube' })).not.toBe(etat({ ...NONE, app: 'Kodi' }));
+    expect(etat({ ...NONE, app: 'YouTube' })).not.toBe(etat({ ...NONE, app: 'Netflix' }));
   });
   it('the poster is blurred 12 px and overhangs by three of them', () => {
     expect(POSTER_BLUR_PX).toBe(12);

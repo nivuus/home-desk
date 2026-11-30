@@ -195,17 +195,17 @@ export function progressRow(
   const now = horloge();
   const live = ancrerProgression(p, maintenantMs, now);
   if (live === null) return '';
-  const target = p.peutChercher ? shownTarget(p, secondesAncrees(live, now)) : null;
+  const target = p.canSeek ? shownTarget(p, secondesAncrees(live, now)) : null;
   // A target is shown as a frozen anchor: the bar and the times read it like the live one. In
   // whole seconds, the unit it is sought in: `183 / 245 * 245` must not read 3:02.
   const a: Ancre = target === null ? live
     : { secondes: Math.round(target * live.duree), duree: live.duree, avance: false, ancreMs: now };
   const elapsed = secondesAncrees(a, now);
-  const bar = p.peutChercher
+  const bar = p.canSeek
     ? track(seekBar(p, () => fractionAncree(live, horloge()), act, repaint, minuteurFn, frame))
     : html`<div class="media-barre"><div class="media-barre-plein"></div></div>`;
   return html`<div class="media-progression" style="--progression:${fractionAncree(a, now)}"
-    data-mvt="detail:media-progression" ?data-own-gesture=${p.peutChercher}
+    data-mvt="detail:media-progression" ?data-own-gesture=${p.canSeek}
     ?data-glisse=${target !== null}>
     ${bar}
     <div class="media-temps">

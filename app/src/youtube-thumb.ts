@@ -54,21 +54,21 @@ function urlOf(answer: unknown): string | null {
   return typeof url === 'string' && THUMBNAIL_PATH.test(url) ? url : null;
 }
 
-/** The thumbnail of the YouTube video `titre` on the channel `sousTitre`, when already known.
+/** The thumbnail of the YouTube video `title` on the channel `channel`, when already known.
  *  Synchronous: an unknown pair starts its one request and gives `undefined`; the answer
  *  repaints the screen when it brings a picture. */
 export function miniatureFor(
-  appli: string | undefined, titre: string, sousTitre: string,
+  app: string | undefined, title: string, channel: string,
 ): string | undefined {
-  if (wiring === undefined || appli === undefined || appKey(appli) !== YOUTUBE) return undefined;
-  if (titre === '' || sousTitre === '') return undefined;
+  if (wiring === undefined || app === undefined || appKey(app) !== YOUTUBE) return undefined;
+  if (title === '' || channel === '') return undefined;
   // JSON keeps the pair apart whatever characters either text holds.
-  const key = JSON.stringify([titre, sousTitre]);
+  const key = JSON.stringify([title, channel]);
   const known = wiring.pairs.get(key);
   if (known !== undefined) return known === 'pending' || known === null ? undefined : known;
   const w = wiring;
   w.pairs.set(key, 'pending');
-  w.cx.envoyerCommande({ type: COMMAND, title: titre, channel: sousTitre }).then(
+  w.cx.envoyerCommande({ type: COMMAND, title, channel }).then(
     (answer) => {
       const url = urlOf(answer);
       w.pairs.set(key, url);

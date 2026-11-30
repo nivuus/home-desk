@@ -272,7 +272,7 @@ describe('resoudreSource — the app that plays', () => {
   // Final review, finding 1: the app came from the first title entity naming one, not from the
   // one whose title the card shows. Plex played a film while the idle Cast entity still said
   // "YouTube": label "Salon · YouTube", the YouTube tint, and a YouTube search for the film.
-  it('appli comes from the entity that carries the title, never from another one', () => {
+  it('app comes from the entity that carries the title, never from another one', () => {
     const etat = etatAvec({
       'media_player.plex_tv': { etat: 'playing', attributs: { media_title: 'Film' } },
       'media_player.televiseur_salon_2': { etat: 'idle', attributs: { app_name: 'YouTube' } },
@@ -280,7 +280,7 @@ describe('resoudreSource — the app that plays', () => {
     });
     const s = resoudreSource(etat, TELE)!;
     expect(s.titre).toBe('Film');
-    expect(s.appli).toBeUndefined();
+    expect(s.app).toBeUndefined();
   });
 
   it("the titled entity's own app_name is the app", () => {
@@ -288,7 +288,7 @@ describe('resoudreSource — the app that plays', () => {
       'media_player.plex_tv': { etat: 'idle', attributs: { app_name: 'Plex' } },
       'media_player.televiseur_salon_2': { etat: 'playing', attributs: { media_title: 'Song', app_name: 'YouTube' } },
     });
-    expect(resoudreSource(etat, TELE)!.appli).toBe('YouTube');
+    expect(resoudreSource(etat, TELE)!.app).toBe('YouTube');
   });
 
   it('with no title anywhere, the first app_name is the app (and the title)', () => {
@@ -298,20 +298,20 @@ describe('resoudreSource — the app that plays', () => {
       'media_player.televiseur_salon_3': { etat: 'on', attributs: { app_name: 'Disney+', supported_features: 153529 } },
     });
     const s = resoudreSource(etat, TELE)!;
-    expect(s.appli).toBe('Disney+');
+    expect(s.app).toBe('Disney+');
     expect(s.titre).toBe('Disney+');
   });
 
-  it('no appli when no title entity names one', () => {
+  it('no app when no title entity names one', () => {
     const etat = etatAvec({ 'media_player.plex_tv': { etat: 'playing', attributs: { media_title: 'Film' } } });
-    expect(resoudreSource(etat, TELE)!.appli).toBeUndefined();
+    expect(resoudreSource(etat, TELE)!.app).toBeUndefined();
   });
 
   it('an app name in any script passes through untouched', () => {
     const etat = etatAvec({
       'media_player.plex_tv': { etat: 'playing', attributs: { app_name: '  ユーチューブ  ' } },
     });
-    expect(resoudreSource(etat, TELE)!.appli).toBe('ユーチューブ');
+    expect(resoudreSource(etat, TELE)!.app).toBe('ユーチューブ');
   });
 });
 
@@ -330,7 +330,7 @@ describe('resoudreSource — seeking', () => {
     // The seek goes to the entity of the progress, never to the transport's.
     expect(s.progression?.entite).toBe('media_player.plex_tv');
     expect(s.transport?.entite).toBe('media_player.televiseur_salon_3');
-    expect(s.progression?.peutChercher).toBe(true);
+    expect(s.progression?.canSeek).toBe(true);
   });
 
   it('without SEEK on the progress entity, nothing can be sought', () => {
@@ -342,7 +342,7 @@ describe('resoudreSource — seeking', () => {
     });
     const s = resoudreSource(etat, TELE)!;
     expect(s.progression?.entite).toBe('media_player.plex_tv');
-    expect(s.progression?.peutChercher).toBe(false);
+    expect(s.progression?.canSeek).toBe(false);
   });
 
   it('a live stream (no or zero duration) has no progress to seek', () => {
@@ -351,7 +351,7 @@ describe('resoudreSource — seeking', () => {
         'media_player.plex_tv': { etat: 'playing', attributs: {
           media_title: 'X', media_position: 8, media_duration, supported_features: CAP.SEEK } },
       });
-      expect(resoudreSource(etat, TELE)!.progression?.peutChercher ?? false).toBe(false);
+      expect(resoudreSource(etat, TELE)!.progression?.canSeek ?? false).toBe(false);
     }
   });
 });

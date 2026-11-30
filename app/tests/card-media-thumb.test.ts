@@ -17,7 +17,7 @@ import { frameWith, screenWith, source } from './card-aides';
 
 const URL_FOUND = '/api/youtube_miniature/dQw4w9WgXcQ';
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
-const video = source({ nom: 'Cast', piece: 'Living', appli: 'YouTube', titre: 'Song', sousTitre: 'Channel' });
+const video = source({ nom: 'Cast', piece: 'Living', app: 'YouTube', titre: 'Song', sousTitre: 'Channel' });
 
 let answer: (v: unknown) => void;
 let fail: (e: unknown) => void;

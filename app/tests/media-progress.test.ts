@@ -8,7 +8,7 @@ import { PENDING_MS } from '../src/rendu/media-volume';
 import type { SourceResolue } from '../src/media';
 
 type Progress = NonNullable<SourceResolue['progression']>;
-const TRACK: Progress = { position: 61, duree: 245, avance: false, entite: 'media_player.plex', peutChercher: true };
+const TRACK: Progress = { position: 61, duree: 245, avance: false, entite: 'media_player.plex', canSeek: true };
 
 let hote: HTMLElement;
 let act: ReturnType<typeof vi.fn>;
@@ -186,7 +186,7 @@ describe('seek bar', () => {
   });
 
   it('a player without SEEK draws the bare bar', () => {
-    const row = draw({ ...TRACK, peutChercher: false });
+    const row = draw({ ...TRACK, canSeek: false });
     expect(hote.querySelector('.media-seek-piste')).toBeNull();
     expect(row.querySelector('.media-barre')).not.toBeNull();
     expect(row.hasAttribute('data-own-gesture')).toBe(false);

@@ -8,7 +8,7 @@ const PENDING: ToneState = { status: 'pending' };
 /** A YouTube source that publishes no metadata: its title fell back on its app (`media.ts`). */
 const UNTITLED: SourceResolue = {
   nom: 'Télévision', piece: 'Chambre', joue: true, active: true, allumee: true,
-  appli: 'YouTube', titre: 'YouTube', sousTitre: '',
+  app: 'YouTube', titre: 'YouTube', sousTitre: '',
 };
 
 // Final review, finding 3: with no title, the title IS the app, and the label named it a second
@@ -33,7 +33,7 @@ describe('media card label — the app is named once', () => {
   });
 
   it('the comparison is exact, in any script: a title that differs keeps the app', () => {
-    const s = { ...UNTITLED, appli: 'ユーチューブ', titre: 'ユーチューブ 夜' };
+    const s = { ...UNTITLED, app: 'ユーチューブ', titre: 'ユーチューブ 夜' };
     expect(mediaFrame(s, 0, PENDING).label).toBe('Chambre · ユーチューブ');
     expect(mediaFrame({ ...s, titre: 'ユーチューブ' }, 0, PENDING).label).toBe('Chambre · Télévision');
   });

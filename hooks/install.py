@@ -30,13 +30,13 @@ QUATRE REGLES.
 3. DEUX EXECUTIONS CONCURRENTES SE SERIALISENT. Reexecuter ce hook est le seul
    mecanisme de mise a jour. Voir exclusive_deposit().
 
-4. IL N'ECRIT JAMAIS DANS configuration.yaml — il SIGNALE trois lignes.
-   `vignette:`, `youtube_miniature:` et `packages: !include_dir_named packages`. Le fichier porte les
-   automations d'une maison entiere ; le PRESERVED de home-manager le protege,
-   et home-stock a explicitement rejete l'insertion idempotente au profit d'un
-   message. La ligne `packages:` etait ABSENTE au 2026-09-04 ; elle a ete posee
-   a la main le 2026-09-05 pour le fragment d'intents de home-stock, qui etait
-   depose depuis le 2026-08-28 et jamais charge.
+4. IT NEVER WRITES INTO configuration.yaml — it REPORTS three lines:
+   `vignette:`, `youtube_miniature:` and `packages: !include_dir_named packages`.
+   The file holds a whole house's automations; home-manager's PRESERVED
+   protects it, and home-stock explicitly rejected idempotent insertion in
+   favour of a message. The `packages:` line was ABSENT on 2026-09-04; it was
+   added by hand on 2026-09-05 for home-stock's intents fragment, which had been
+   deposited since 2026-08-28 and never loaded.
 
 LE DEPOT DU BUNDLE EST ATOMIQUE, ET CE N'EST PAS UNE PRECAUTION. replace_tree()
 copie vers un voisin temporaire puis bascule par os.replace(). Le motif vient
