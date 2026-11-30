@@ -21,7 +21,8 @@
   fasse en **un seul `replace_tree()` atomique**. `www/wallpanel/` est relu par trois
   clients qui rechargent tout seuls : deux gestes de dépôt y ouvriraient une
   fenêtre.
-- **Le hook n'écrit jamais dans `configuration.yaml`**, il signale deux lignes.
+- **Le hook n'écrit jamais dans `configuration.yaml`**, il signale trois lignes
+  (`vignette:`, `youtube_miniature:`, `packages:`).
   Règle posée par le `PRESERVED` de `home-manager` et reprise par `home-stock`.
 - **Pas de hook `activate`.** Le tri topologique ordonne les `install`, **pas**
   les unités `nivuus-package-activate@*` — elles vivent toutes dans
@@ -68,6 +69,11 @@
   `vignette` qui exige une ligne que le hook signale sans l'écrire. Le hook ne
   signale donc RIEN pour lui : un message qui réclame un geste inutile est un
   bouton mort en prose. Il dépose l'arbre, et c'est tout.
+- **`custom_components/youtube_miniature/` est un composant à part, pas une
+  partie de `home_desk`.** Son prérequis `yt-dlp` (manifeste) peut échouer à
+  l'installation : seul ce composant tombe alors, jamais la configuration des
+  écrans. `yt_dlp` est importé dans `search.lookup`, jamais au niveau module ;
+  les tests ne touchent pas le réseau et le venv n'a pas `yt_dlp`.
 
 ## Dette rayée — les 49 ordres de zones
 

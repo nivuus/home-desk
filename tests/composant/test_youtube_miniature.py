@@ -1,0 +1,252 @@
+"""`youtube_miniature`: a YouTube thumbnail found from a title and a channel.
+
+The network is never reached: the websocket tests patch `search.lookup`, the
+`lookup` test injects a fake `yt_dlp` module, and the view tests answer
+through `aioclient_mock`. The venv has no real `yt_dlp` at all, so every
+setup here also proves that the component imports without it.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import sys
+import threading
+import types
+import unicodedata
+from datetime import timedelta
+from unittest.mock import patch
+
+import pytest
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+
+from custom_components.youtube_miniature import search
+from custom_components.youtube_miniature.const import DOMAIN, WS_RECHERCHER
+
+VIDEO_ID = "3_M9rrb_Cl4"
+THUMBNAIL = f"https://i.ytimg.com/vi/{VIDEO_ID}/hqdefault.jpg"
+
+
+# --- search.normalise / search.choose ---------------------------------------
+
+
+def test_normalise_folds_full_width_case_and_spaces():
+    assert search.normalise("  Ｄoc   Seven ") == search.normalise("doc seven")
+
+
+def test_normalise_composed_and_decomposed_accents_are_equal():
+    composed = unicodedata.normalize("NFC", "é")
+    decomposed = unicodedata.normalize("NFD", "é")
+    assert composed != decomposed
+    assert search.normalise(composed) == search.normalise(decomposed)
+
+
+def test_normalise_keeps_non_latin_scripts():
+    assert search.normalise("  東京  ニュース ") == "東京 ニュース"
+    assert search.normalise("أخبار  اليوم") == "أخبار اليوم"
+
+
+def test_choose_skips_a_same_title_on_another_channel():
+    entries = [
+        {"id": "aaaaaaaaaaa", "title": "Same Title", "channel": "Copycat"},
+        {"id": VIDEO_ID, "title": "same  title", "channel": "Doc Seven"},
+    ]
+    assert search.choose(entries, "Same Title", "DOC SEVEN") == VIDEO_ID
+
+
+def test_choose_falls_back_to_uploader():
+    entries = [{"id": VIDEO_ID, "title": "T", "uploader": "Doc Seven"}]
+    assert search.choose(entries, "T", "Doc Seven") == VIDEO_ID
+
+
+def test_choose_returns_none_when_nothing_matches():
+    entries = [{"id": VIDEO_ID, "title": "Other", "channel": "Doc Seven"}]
+    assert search.choose(entries, "T", "Doc Seven") is None
+
+
+def test_choose_never_returns_an_id_the_view_would_refuse():
+    entries = [
+        None,
+        "not a dict",
+        {"id": "../../etc/x", "title": "T", "channel": "C"},
+        {"id": VIDEO_ID, "title": "T", "channel": "C"},
+    ]
+    assert search.choose(entries, "T", "C") == VIDEO_ID
+
+
+def test_lookup_runs_a_flat_three_result_search(monkeypatch):
+    calls = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            calls.append(("options", options))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, query, download):
+            calls.append(("query", query, download))
+            return {"entries": [
+                {"id": "bbbbbbbbbbb", "title": "77 ANOMALIES", "channel": "Other"},
+                {"id": VIDEO_ID, "title": "77 ANOMALIES", "channel": "Doc Seven"},
+            ]}
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", types.SimpleNamespace(YoutubeDL=FakeYoutubeDL))
+    assert search.lookup("77 ANOMALIES", "Doc Seven") == VIDEO_ID
+    assert calls[0] == ("options", {"extract_flat": True, "quiet": True, "skip_download": True})
+    assert calls[1] == ("query", "ytsearch3:77 ANOMALIES Doc Seven", False)
+
+
+def test_lookup_tolerates_an_empty_answer(monkeypatch):
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, query, download):
+            return None
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", types.SimpleNamespace(YoutubeDL=FakeYoutubeDL))
+    assert search.lookup("T", "C") is None
+
+
+# --- websocket command ------------------------------------------------------
+
+
+@pytest.fixture
+async def client(hass, hass_ws_client):
+    assert await async_setup_component(hass, DOMAIN, {DOMAIN: {}})
+    return await hass_ws_client(hass)
+
+
+async def _ask(client, titre="77 ANOMALIES", chaine="Doc Seven"):
+    await client.send_json_auto_id({"type": WS_RECHERCHER, "titre": titre, "chaine": chaine})
+    return await client.receive_json()
+
+
+async def test_ws_returns_the_view_url(client):
+    with patch.object(search, "lookup", return_value=VIDEO_ID) as lookup:
+        reponse = await _ask(client)
+    assert reponse["success"], reponse
+    assert reponse["result"] == {"url": f"/api/youtube_miniature/{VIDEO_ID}"}
+    lookup.assert_called_once_with("77 ANOMALIES", "Doc Seven")
+
+
+async def test_ws_serves_an_equivalent_pair_from_cache(client):
+    with patch.object(search, "lookup", return_value=VIDEO_ID) as lookup:
+        await _ask(client)
+        reponse = await _ask(client, "77  anomalies ", "DOC SEVEN")
+    assert reponse["result"] == {"url": f"/api/youtube_miniature/{VIDEO_ID}"}
+    assert lookup.call_count == 1
+
+
+async def test_ws_concurrent_identical_requests_share_one_lookup(client):
+    released = threading.Event()
+    calls = []
+
+    def slow_lookup(titre, chaine):
+        calls.append((titre, chaine))
+        released.wait(5)
+        return VIDEO_ID
+
+    with patch.object(search, "lookup", side_effect=slow_lookup):
+        for _ in range(3):
+            await client.send_json_auto_id(
+                {"type": WS_RECHERCHER, "titre": "77 ANOMALIES", "chaine": "Doc Seven"})
+        await asyncio.sleep(0.05)
+        released.set()
+        reponses = [await client.receive_json() for _ in range(3)]
+    assert [r["result"] for r in reponses] == [{"url": f"/api/youtube_miniature/{VIDEO_ID}"}] * 3
+    assert len(calls) == 1
+
+
+async def test_ws_a_miss_is_cached_for_one_hour(client, freezer):
+    now = dt_util.utcnow()
+    with patch.object(search, "lookup", return_value=None) as lookup:
+        assert (await _ask(client))["result"] == {"url": None}
+        freezer.move_to(now + timedelta(minutes=59, seconds=59))
+        assert (await _ask(client))["result"] == {"url": None}
+        assert lookup.call_count == 1
+        freezer.move_to(now + timedelta(hours=1, seconds=1))
+        await _ask(client)
+        assert lookup.call_count == 2
+
+
+async def test_ws_a_hit_is_kept_past_one_hour(client, freezer):
+    now = dt_util.utcnow()
+    with patch.object(search, "lookup", return_value=VIDEO_ID) as lookup:
+        await _ask(client)
+        freezer.move_to(now + timedelta(days=2))
+        await _ask(client)
+    assert lookup.call_count == 1
+
+
+async def test_ws_a_failing_lookup_answers_null_and_logs_at_debug(client, caplog):
+    caplog.set_level(logging.DEBUG, logger="custom_components.youtube_miniature")
+    with patch.object(search, "lookup", side_effect=RuntimeError("yt-dlp broke")) as lookup:
+        reponse = await _ask(client)
+        # A failure counts as a miss: it is not retried within the hour.
+        await _ask(client)
+    assert reponse["success"], reponse
+    assert reponse["result"] == {"url": None}
+    assert lookup.call_count == 1
+    records = [r for r in caplog.records if r.name.startswith("custom_components.youtube_miniature")]
+    assert any("yt-dlp broke" in (r.getMessage() + str(r.exc_info)) for r in records)
+    assert all(r.levelno == logging.DEBUG for r in records)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+async def test_ws_a_blank_pair_does_not_search(client):
+    with patch.object(search, "lookup") as lookup:
+        reponse = await _ask(client, "   ", "Doc Seven")
+    assert reponse["result"] == {"url": None}
+    lookup.assert_not_called()
+
+
+# --- view ---------------------------------------------------------------------
+
+
+@pytest.fixture
+async def http(hass, hass_client_no_auth):
+    assert await async_setup_component(hass, DOMAIN, {DOMAIN: {}})
+    return await hass_client_no_auth()
+
+
+@pytest.mark.parametrize("bad_id", ["abc", "abc/def_ghi", "3_M9rrb_Cl4%0A", "3_M9rrb_Cl4x"])
+async def test_view_refuses_a_bad_id(http, aioclient_mock, bad_id):
+    reponse = await http.get(f"/api/youtube_miniature/{bad_id}")
+    assert reponse.status == 400
+    assert aioclient_mock.call_count == 0
+
+
+async def test_view_fetches_only_the_ytimg_thumbnail(http, aioclient_mock):
+    aioclient_mock.get(THUMBNAIL, content=b"\xff\xd8jpeg bytes")
+    reponse = await http.get(f"/api/youtube_miniature/{VIDEO_ID}")
+    assert reponse.status == 200
+    assert reponse.content_type == "image/jpeg"
+    assert "max-age" in reponse.headers["Cache-Control"]
+    assert await reponse.read() == b"\xff\xd8jpeg bytes"
+    assert aioclient_mock.call_count == 1
+    assert str(aioclient_mock.mock_calls[0][1]) == THUMBNAIL
+
+
+async def test_view_answers_502_when_upstream_fails(http, aioclient_mock):
+    aioclient_mock.get(THUMBNAIL, status=404)
+    reponse = await http.get(f"/api/youtube_miniature/{VIDEO_ID}")
+    assert reponse.status == 502
+
+
+async def test_view_answers_502_when_the_body_is_too_large(http, aioclient_mock):
+    from custom_components.youtube_miniature.const import MAX_IMAGE_BYTES
+
+    aioclient_mock.get(THUMBNAIL, content=b"x" * (MAX_IMAGE_BYTES + 1))
+    reponse = await http.get(f"/api/youtube_miniature/{VIDEO_ID}")
+    assert reponse.status == 502

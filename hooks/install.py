@@ -15,8 +15,8 @@ QUATRE REGLES.
    orpheline que personne ne lira serait pire que refuser.
 
 2. IL REMPLACE CE QUI PORTE SON NOM, IL COPIE DANS CE QU'IL PARTAGE.
-   `www/wallpanel/` et `custom_components/vignette/` portent le nom du
-   package : ils sont remplaces en entier, sans quoi un fichier retire entre
+   `www/wallpanel/` et les `custom_components/` qu'il livre (vignette,
+   home_desk, youtube_miniature) portent le nom du package : ils sont remplaces en entier, sans quoi un fichier retire entre
    deux versions et les __pycache__ perimes survivraient — des fichiers
    fantomes que Home Assistant chargerait.
    `www/` et `packages/` sont PARTAGES : douze occupants mesures dans le
@@ -28,8 +28,8 @@ QUATRE REGLES.
 3. DEUX EXECUTIONS CONCURRENTES SE SERIALISENT. Reexecuter ce hook est le seul
    mecanisme de mise a jour. Voir exclusive_deposit().
 
-4. IL N'ECRIT JAMAIS DANS configuration.yaml — il SIGNALE deux lignes.
-   `vignette:` et `packages: !include_dir_named packages`. Le fichier porte les
+4. IL N'ECRIT JAMAIS DANS configuration.yaml — il SIGNALE trois lignes.
+   `vignette:`, `youtube_miniature:` et `packages: !include_dir_named packages`. Le fichier porte les
    automations d'une maison entiere ; le PRESERVED de home-manager le protege,
    et home-stock a explicitement rejete l'insertion idempotente au profit d'un
    message. La ligne `packages:` etait ABSENTE au 2026-09-04 ; elle a ete posee
@@ -62,6 +62,7 @@ OWNED_TREES = (
     ("dist", "www/wallpanel"),
     ("custom_components/vignette", "custom_components/vignette"),
     ("custom_components/home_desk", "custom_components/home_desk"),
+    ("custom_components/youtube_miniature", "custom_components/youtube_miniature"),
 )
 
 # Fichier depose dans un repertoire PARTAGE : copie seul, jamais par
@@ -75,9 +76,10 @@ SHARED_FILES = (
     (FRAGMENT_REL, FRAGMENT_REL),
 )
 
-# Les deux lignes que le hook controle sans jamais les ecrire.
+# The three lines the hook checks without ever writing them.
 PACKAGES_DECLARATION = "packages: !include_dir_named packages"
 VIGNETTE_DECLARATION = "vignette:"
+YOUTUBE_MINIATURE_DECLARATION = "youtube_miniature:"
 
 # Les deux tags que Home Assistant accepte pour charger un repertoire de
 # paquets, et le nom du repertoire qu'ils designent — capture indispensable :
@@ -88,6 +90,8 @@ PACKAGES_RE = re.compile(
 # `vignette:` en debut de ligne, sans indentation : c'est une cle de premier
 # niveau. Indentee, elle appartiendrait a un autre bloc et n'activerait rien.
 VIGNETTE_RE = re.compile(r"^vignette:\s*$", re.MULTILINE)
+# Same rule for the YouTube thumbnail component: a top-level key only.
+YOUTUBE_MINIATURE_RE = re.compile(r"^youtube_miniature:\s*$", re.MULTILINE)
 
 
 def emit(event):
@@ -179,6 +183,11 @@ def declares_vignette(texte):
     return VIGNETTE_RE.search(texte) is not None
 
 
+def declares_youtube_miniature(texte):
+    """Does configuration.yaml enable the YouTube thumbnail component?"""
+    return YOUTUBE_MINIATURE_RE.search(texte) is not None
+
+
 @contextlib.contextmanager
 def exclusive_deposit(config_dir):
     """Serialiser les executions concurrentes du hook sur le meme socle.
@@ -230,6 +239,15 @@ def main():
         replace_tree(os.path.join(HERE, "custom_components/home_desk"),
                      os.path.join(config_dir, "custom_components/home_desk"))
 
+        # A component of its own, not part of home_desk: its yt-dlp
+        # requirement may fail to install, and that must never take the
+        # tablets' screen configuration down with it.
+        emit({"event": "progress", "pct": 65,
+              "msg": "Deploying the YouTube thumbnail component"})
+        replace_tree(os.path.join(HERE, "custom_components/youtube_miniature"),
+                     os.path.join(config_dir,
+                                  "custom_components/youtube_miniature"))
+
         emit({"event": "progress", "pct": 70,
               "msg": "Depose des automations des tablettes"})
         for rel_source, rel_dest in SHARED_FILES:
@@ -247,6 +265,14 @@ def main():
                          "affiches de media arrivent en pleine resolution sur "
                          "les tablettes ; une affiche 2000x3000 occupe ~23 Mo "
                          "decodee et tue la WebView des Fire 7"})
+
+        if not declares_youtube_miniature(texte):
+            emit({"event": "progress", "pct": 88,
+                  "msg": "YouTube thumbnails are NOT active: add this line "
+                         "to configuration.yaml, at the top level: "
+                         f"{YOUTUBE_MINIATURE_DECLARATION} — without it, a "
+                         "YouTube video on a Cast device shows the app tint "
+                         "instead of its thumbnail on the tablets"})
 
         if not declares_packages(texte):
             emit({"event": "progress", "pct": 92,

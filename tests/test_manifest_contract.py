@@ -51,7 +51,8 @@ check("aucun bloc platform", "platform" in data, False)
 check("aucun claim", "claims" in data, False)
 
 # Ni apt ni wizard : l'application est du JavaScript servi par Home Assistant,
-# et vignette/manifest.json declare requirements: []. Le bundle etant versionne
+# vignette/manifest.json declare requirements: [] et le yt-dlp de
+# youtube_miniature est un paquet Python que HA installe lui-meme. Le bundle etant versionne
 # (decision 2), Node n'est pas requis sur la cible.
 check("aucune dependance apt", "apt" in data, False)
 check("aucun wizard", "wizard" in data, False)
