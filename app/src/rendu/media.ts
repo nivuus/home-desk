@@ -95,6 +95,15 @@ export function mediaBackground(affiche: string | undefined, appli: string | und
   return color !== undefined ? { kind: 'tint', color, tones: tintTones(color) } : { kind: 'theme' };
 }
 
+/** The room, then what plays there: the app, or the source's own name when there is no app or
+ *  when the title already IS the app (a player with no metadata, whose title fell back on its
+ *  `app_name`, `media.ts`): the app is never named twice. Text from Home Assistant, compared
+ *  exactly and never translated nor transformed (`dir="auto"` on the label). */
+function mediaLabel(s: SourceResolue): string {
+  const what = s.appli !== undefined && s.appli !== s.titre ? s.appli : s.nom;
+  return s.piece ? `${s.piece}${S.separator}${what}` : what;
+}
+
 export function rendreCarteMedia(
   s: SourceResolue, maintenantMs: number, tones: ToneState, remote = false,
 ): TemplateResult {
@@ -118,9 +127,7 @@ export function mediaFrame(
   return {
     key: `media:${sourceKey(s)}`,
     className: 'media',
-    // The room, then what plays there: the app, or the source's own name. Text from Home
-    // Assistant, never translated nor transformed (`dir="auto"` on the label).
-    label: s.piece ? `${s.piece}${S.separator}${s.appli ?? s.nom}` : s.appli ?? s.nom,
+    label: mediaLabel(s),
     title: s.titre,
     ...(s.sousTitre ? { subtitle: s.sousTitre } : {}),
     middle: html`${progressRow(s.progression, maintenantMs, agir, () => repeindre())}${volumeRow(s.volume, agir, () => repeindre())}`,

@@ -64,8 +64,9 @@ export type SourceResolue = {
   nom: string;
   /** Copied from the declaration. */
   piece?: string;
-  /** The app that plays (`app_name` of the first usable `titre` entity that names one): what the
-   *  card's label names after the room. Passed through untouched, in whatever script. */
+  /** The app that plays: `app_name` of the entity the title was read on (none when that entity
+   *  names no app), or, when no entity has a title, of the first usable `titre` entity that names
+   *  one. What the card's label names after the room. Passed through untouched, in any script. */
   appli?: string;
   /** True when an entity of `titre`/`progression`/`transport` is in `ACTIVE_STATES`
    *  (`paused` excluded, unlike `joue`). */
@@ -176,10 +177,19 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
   if (!joue && !allumee) return null;
   const active = toutes.some((id) => etat.estUtilisable(id) && ACTIVE_STATES.includes(etat.lire(id)!.etat));
 
-  // Repli du titre sur `app_name` (« Disney+ ») : mieux qu'un bloc muet quand une application ne
-  // publie aucune métadonnée — cas explicitement prévu par le spec, pas un accident.
-  const appli = premier(etat, decl.titre, (e) => texte(e.attributs['app_name']));
-  const titre = premier(etat, decl.titre, (e) => texte(e.attributs['media_title'])) ?? appli ?? '';
+  // The app is the one of the entity whose title the card shows: an idle Cast entity that still
+  // names "YouTube" must not label, tint or search for the film Plex plays (final review,
+  // finding 1). Only when no entity has a title does the first `app_name` stand for both: the
+  // title falls back on it (« Disney+ »), better than a mute block when an app publishes no
+  // metadata — a case the spec plans for, not an accident.
+  const titled = premier(etat, decl.titre, (e) => {
+    const title = texte(e.attributs['media_title']);
+    return title === undefined ? undefined : { title, app: texte(e.attributs['app_name']) };
+  });
+  const appli = titled !== undefined
+    ? titled.app
+    : premier(etat, decl.titre, (e) => texte(e.attributs['app_name']));
+  const titre = titled?.title ?? appli ?? '';
   const sousTitre = premier(etat, decl.sousTitre, (e) =>
     texte(e.attributs['media_series_title']) ?? texte(e.attributs['media_artist'])) ?? '';
   const affiche = vignetter(premier(etat, decl.affiche, (e) => texte(e.attributs['entity_picture'])));

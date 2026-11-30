@@ -269,14 +269,37 @@ describe('piece and active', () => {
 });
 
 describe('resoudreSource — the app that plays', () => {
-  it('appli is the app_name of the first usable title entity that has one', () => {
+  // Final review, finding 1: the app came from the first title entity naming one, not from the
+  // one whose title the card shows. Plex played a film while the idle Cast entity still said
+  // "YouTube": label "Salon · YouTube", the YouTube tint, and a YouTube search for the film.
+  it('appli comes from the entity that carries the title, never from another one', () => {
     const etat = etatAvec({
-      // Plex plays and names no app: the TV stick further down the title list does.
       'media_player.plex_tv': { etat: 'playing', attributs: { media_title: 'Film' } },
-      'media_player.televiseur_salon_2': { etat: 'unavailable', attributs: { app_name: 'Cast' } },
+      'media_player.televiseur_salon_2': { etat: 'idle', attributs: { app_name: 'YouTube' } },
       'media_player.televiseur_salon_3': { etat: 'on', attributs: { app_name: 'YouTube', supported_features: 153529 } },
     });
+    const s = resoudreSource(etat, TELE)!;
+    expect(s.titre).toBe('Film');
+    expect(s.appli).toBeUndefined();
+  });
+
+  it("the titled entity's own app_name is the app", () => {
+    const etat = etatAvec({
+      'media_player.plex_tv': { etat: 'idle', attributs: { app_name: 'Plex' } },
+      'media_player.televiseur_salon_2': { etat: 'playing', attributs: { media_title: 'Song', app_name: 'YouTube' } },
+    });
     expect(resoudreSource(etat, TELE)!.appli).toBe('YouTube');
+  });
+
+  it('with no title anywhere, the first app_name is the app (and the title)', () => {
+    const etat = etatAvec({
+      'media_player.plex_tv': { etat: 'playing', attributs: {} },
+      'media_player.televiseur_salon_2': { etat: 'unavailable', attributs: { app_name: 'Cast' } },
+      'media_player.televiseur_salon_3': { etat: 'on', attributs: { app_name: 'Disney+', supported_features: 153529 } },
+    });
+    const s = resoudreSource(etat, TELE)!;
+    expect(s.appli).toBe('Disney+');
+    expect(s.titre).toBe('Disney+');
   });
 
   it('no appli when no title entity names one', () => {
