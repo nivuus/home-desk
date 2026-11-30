@@ -10,7 +10,7 @@ from __future__ import annotations
 import unicodedata
 from typing import Any
 
-from .const import VIDEO_ID_RE
+from .const import SOCKET_TIMEOUT_S, VIDEO_ID_RE
 
 SEARCH_RESULTS = 3
 
@@ -29,7 +29,7 @@ def normalise(text: str) -> str:
     return " ".join(folded.split())
 
 
-def choose(entries: list[Any], titre: str, chaine: str) -> str | None:
+def choose(entries: list[Any], title: str, channel: str) -> str | None:
     """The id of the first entry whose title AND channel equal the request.
 
     The channel is read from `channel`, falling back to `uploader` (flat
@@ -37,8 +37,8 @@ def choose(entries: list[Any], titre: str, chaine: str) -> str | None:
     whose id is not a valid video id, are skipped: the id returned here goes
     straight into a URL the view will check against the same pattern.
     """
-    wanted_title = normalise(titre)
-    wanted_channel = normalise(chaine)
+    wanted_title = normalise(title)
+    wanted_channel = normalise(channel)
     for entry in entries:
         if not isinstance(entry, dict):
             continue
@@ -52,8 +52,8 @@ def choose(entries: list[Any], titre: str, chaine: str) -> str | None:
     return None
 
 
-def lookup(titre: str, chaine: str) -> str | None:
-    """Search YouTube for `"<titre> <chaine>"` and return the matching id.
+def lookup(title: str, channel: str) -> str | None:
+    """Search YouTube for `"<title> <channel>"` and return the matching id.
 
     Blocking (network): run it in the executor. `yt_dlp` is imported here, not
     at module level, so that the component still loads, and answers null, if
@@ -61,9 +61,13 @@ def lookup(titre: str, chaine: str) -> str | None:
     """
     import yt_dlp  # noqa: PLC0415 - lazy on purpose, see above
 
-    options = {"extract_flat": True, "quiet": True, "skip_download": True}
+    # `socket_timeout`: the caller's timeout stops its wait, not this thread (see const.py).
+    options = {
+        "extract_flat": True, "quiet": True, "skip_download": True,
+        "socket_timeout": SOCKET_TIMEOUT_S,
+    }
     with yt_dlp.YoutubeDL(options) as ydl:
-        info = ydl.extract_info(f"ytsearch{SEARCH_RESULTS}:{titre} {chaine}", download=False)
+        info = ydl.extract_info(f"ytsearch{SEARCH_RESULTS}:{title} {channel}", download=False)
     if not isinstance(info, dict):
         return None
-    return choose(list(info.get("entries") or []), titre, chaine)
+    return choose(list(info.get("entries") or []), title, channel)

@@ -27,7 +27,7 @@ describe('miniatureFor — when to ask', () => {
     expect(miniatureFor('YouTube', 'Song', 'Channel')).toBeUndefined();
     expect(c.envoyerCommande).toHaveBeenCalledTimes(1);
     expect(c.envoyerCommande).toHaveBeenCalledWith(
-      { type: 'youtube_miniature/rechercher', titre: 'Song', chaine: 'Channel' });
+      { type: 'youtube_miniature/search', title: 'Song', channel: 'Channel' });
   });
   it('recognises the app by its folded name, whatever its case', () => {
     miniatureFor('YOUTUBE', 'Song', 'Channel');
@@ -56,11 +56,11 @@ describe('miniatureFor — when to ask', () => {
     expect(c.envoyerCommande).toHaveBeenCalledTimes(2);
   });
   it('a CJK, RTL or emoji title passes through untouched', () => {
-    const titre = 'ＭＶ 夜に駆ける 🎵';
-    const chaine = 'قناة YOASOBI';
-    miniatureFor('YouTube', titre, chaine);
+    const title = 'ＭＶ 夜に駆ける 🎵';
+    const channel = 'قناة YOASOBI';
+    miniatureFor('YouTube', title, channel);
     expect(c.envoyerCommande).toHaveBeenCalledWith(
-      { type: 'youtube_miniature/rechercher', titre, chaine });
+      { type: 'youtube_miniature/search', title, channel });
   });
 });
 
@@ -79,6 +79,8 @@ describe('miniatureFor — answers', () => {
     ['no picture', (a: Answer) => a.resolve({ url: null })],
     ['a malformed answer', (a: Answer) => a.resolve({ url: 42 })],
     ['the component not loaded', (a: Answer) => a.reject(new RefusHA('unknown_command', 'Unknown command.'))],
+    // A text past the server's bound is refused by its schema: asking again would be refused again.
+    ['a pair the server refuses as malformed', (a: Answer) => a.reject(new RefusHA('invalid_format', 'length'))],
   ])('%s: no picture, no repaint, never retried, silently', async (_name, settle) => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -98,6 +100,8 @@ describe('miniatureFor — answers', () => {
     ['no socket', () => new Error('websocket indisponible')],
     ['no answer in time', () => new RefusHA('delai_depasse', 'no answer in 15 s')],
     ['another refusal', () => new RefusHA('home_assistant_error', 'boom')],
+    // The server's failed lookup (timeout, network, yt-dlp): not a miss, asked again.
+    ['a failed lookup', () => new RefusHA('lookup_failed', 'YouTube lookup failed')],
   ])('%s is transient: the next call asks again, and a later success shows the picture', async (_name, error) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     miniatureFor('YouTube', 'Song', 'Channel');

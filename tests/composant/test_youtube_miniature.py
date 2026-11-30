@@ -20,10 +20,19 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from custom_components.youtube_miniature import search
-from custom_components.youtube_miniature.const import DOMAIN, WS_RECHERCHER
+from custom_components.youtube_miniature.const import (
+    CACHE_SIZE,
+    DOMAIN,
+    ERROR_LOOKUP_FAILED,
+    LOOKUP_TIMEOUT_S,
+    MAX_TEXT_LENGTH,
+    SOCKET_TIMEOUT_S,
+    WS_SEARCH,
+)
 
 VIDEO_ID = "3_M9rrb_Cl4"
 THUMBNAIL = f"https://i.ytimg.com/vi/{VIDEO_ID}/hqdefault.jpg"
+JPEG = {"Content-Type": "image/jpeg"}
 
 
 # --- search.normalise / search.choose ---------------------------------------
@@ -95,7 +104,13 @@ def test_lookup_runs_a_flat_three_result_search(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "yt_dlp", types.SimpleNamespace(YoutubeDL=FakeYoutubeDL))
     assert search.lookup("77 ANOMALIES", "Doc Seven") == VIDEO_ID
-    assert calls[0] == ("options", {"extract_flat": True, "quiet": True, "skip_download": True})
+    # `socket_timeout`: `asyncio.timeout` stops the wait, never the executor thread, so the
+    # thread's own sockets must give up by themselves.
+    assert calls[0] == ("options", {
+        "extract_flat": True, "quiet": True, "skip_download": True,
+        "socket_timeout": SOCKET_TIMEOUT_S,
+    })
+    assert SOCKET_TIMEOUT_S < LOOKUP_TIMEOUT_S
     assert calls[1] == ("query", "ytsearch3:77 ANOMALIES Doc Seven", False)
 
 
@@ -126,8 +141,8 @@ async def client(hass, hass_ws_client):
     return await hass_ws_client(hass)
 
 
-async def _ask(client, titre="77 ANOMALIES", chaine="Doc Seven"):
-    await client.send_json_auto_id({"type": WS_RECHERCHER, "titre": titre, "chaine": chaine})
+async def _ask(client, title="77 ANOMALIES", channel="Doc Seven"):
+    await client.send_json_auto_id({"type": WS_SEARCH, "title": title, "channel": channel})
     return await client.receive_json()
 
 
@@ -153,8 +168,8 @@ async def test_ws_serves_an_equivalent_pair_from_cache(client):
 
 
 def _gated_lookup(calls, released):
-    async def fake(hass, titre, chaine):
-        calls.append((titre, chaine))
+    async def fake(hass, title, channel):
+        calls.append((title, channel))
         await released.wait()
         return VIDEO_ID
     return fake
@@ -165,7 +180,7 @@ async def test_ws_concurrent_identical_requests_share_one_lookup(hass, client):
     with patch("custom_components.youtube_miniature._lookup", _gated_lookup(calls, released)):
         for _ in range(3):
             await client.send_json_auto_id(
-                {"type": WS_RECHERCHER, "titre": "77 ANOMALIES", "chaine": "Doc Seven"})
+                {"type": WS_SEARCH, "title": "77 ANOMALIES", "channel": "Doc Seven"})
         while not calls:
             await asyncio.sleep(0)
         # Let the two other handlers reach the pending lookup before release.
@@ -217,19 +232,106 @@ async def test_ws_a_hit_is_kept_past_one_hour(client, freezer):
     assert lookup.call_count == 1
 
 
-async def test_ws_a_failing_lookup_answers_null_and_logs_at_debug(client, caplog):
+async def test_ws_a_failing_lookup_is_an_error_never_a_cached_miss(client, caplog):
+    """A failure is not "no such video": it is refused with a code and asked again next time."""
     caplog.set_level(logging.DEBUG, logger="custom_components.youtube_miniature")
     with patch.object(search, "lookup", side_effect=RuntimeError("yt-dlp broke")) as lookup:
         reponse = await _ask(client)
-        # A failure counts as a miss: it is not retried within the hour.
-        await _ask(client)
-    assert reponse["success"], reponse
-    assert reponse["result"] == {"url": None}
-    assert lookup.call_count == 1
+        again = await _ask(client)
+    assert not reponse["success"], reponse
+    assert reponse["error"]["code"] == ERROR_LOOKUP_FAILED
+    assert not again["success"], again
+    assert lookup.call_count == 2
     records = [r for r in caplog.records if r.name.startswith("custom_components.youtube_miniature")]
     assert any("yt-dlp broke" in (r.getMessage() + str(r.exc_info)) for r in records)
     assert all(r.levelno == logging.DEBUG for r in records)
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+async def test_ws_a_failure_then_a_success_shows_the_picture(client):
+    with patch.object(search, "lookup", side_effect=[RuntimeError("network"), VIDEO_ID]):
+        assert not (await _ask(client))["success"]
+        reponse = await _ask(client)
+    assert reponse["result"] == {"url": f"/api/youtube_miniature/{VIDEO_ID}"}
+
+
+async def test_ws_a_timed_out_lookup_is_an_error(hass, client):
+    async def too_slow(hass, title, channel):
+        raise TimeoutError
+
+    with patch("custom_components.youtube_miniature._lookup", too_slow):
+        reponse = await _ask(client)
+    assert reponse["error"]["code"] == ERROR_LOOKUP_FAILED
+
+
+async def test_a_failed_lookup_with_no_waiter_left_logs_no_error(hass, caplog):
+    """The shared lookup task never raises: a failure whose only waiter is gone stays quiet."""
+    from custom_components.youtube_miniature import _find
+
+    assert await async_setup_component(hass, DOMAIN, {DOMAIN: {}})
+    released = asyncio.Event()
+
+    async def failing(hass, title, channel):
+        await released.wait()
+        raise RuntimeError("network")
+
+    with patch("custom_components.youtube_miniature._lookup", failing):
+        waiter = hass.async_create_task(_find(hass, "T", "C"))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        waiter.cancel()
+        released.set()
+        await hass.async_block_till_done()
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.parametrize("field", ["title", "channel"])
+@pytest.mark.parametrize("value", ["", "x" * (MAX_TEXT_LENGTH + 1)])
+async def test_ws_refuses_an_empty_or_oversized_text(client, field, value):
+    fields = {"title": "T", "channel": "C", field: value}
+    with patch.object(search, "lookup") as lookup:
+        await client.send_json_auto_id({"type": WS_SEARCH, **fields})
+        reponse = await client.receive_json()
+    assert not reponse["success"]
+    assert reponse["error"]["code"] == "invalid_format"
+    lookup.assert_not_called()
+
+
+async def test_ws_accepts_a_text_at_the_bound(client):
+    with patch.object(search, "lookup", return_value=None):
+        reponse = await _ask(client, "x" * MAX_TEXT_LENGTH)
+    assert reponse["success"], reponse
+
+
+async def test_the_caches_are_bounded(hass, client):
+    from custom_components.youtube_miniature import _find
+
+    cache = hass.data[DOMAIN]
+    with patch.object(search, "lookup", return_value=VIDEO_ID):
+        for n in range(CACHE_SIZE + 10):
+            await _find(hass, f"hit {n}", "C")
+    with patch.object(search, "lookup", return_value=None):
+        for n in range(CACHE_SIZE + 10):
+            await _find(hass, f"miss {n}", "C")
+    assert len(cache.hits) == CACHE_SIZE
+    assert len(cache.misses) == CACHE_SIZE
+    # Least recently used goes first: the newest entries are kept.
+    assert (search.normalise(f"hit {CACHE_SIZE + 9}"), "c") in cache.hits
+    assert (search.normalise("hit 0"), "c") not in cache.hits
+
+
+async def test_a_hit_read_again_is_kept_over_older_ones(hass, client):
+    from custom_components.youtube_miniature import _find
+
+    cache = hass.data[DOMAIN]
+    with patch.object(search, "lookup", return_value=VIDEO_ID) as lookup:
+        await _find(hass, "first", "C")
+        for n in range(CACHE_SIZE - 1):
+            await _find(hass, f"hit {n}", "C")
+        await _find(hass, "first", "C")          # read again: now the most recent
+        await _find(hass, "one more", "C")
+    assert ("first", "c") in cache.hits
+    assert lookup.call_count == CACHE_SIZE + 1
 
 
 async def test_ws_a_blank_pair_does_not_search(client):
@@ -256,7 +358,7 @@ async def test_view_refuses_a_bad_id(http, aioclient_mock, bad_id):
 
 
 async def test_view_fetches_only_the_ytimg_thumbnail(http, aioclient_mock):
-    aioclient_mock.get(THUMBNAIL, content=b"\xff\xd8jpeg bytes")
+    aioclient_mock.get(THUMBNAIL, content=b"\xff\xd8jpeg bytes", headers=JPEG)
     reponse = await http.get(f"/api/youtube_miniature/{VIDEO_ID}")
     assert reponse.status == 200
     assert reponse.content_type == "image/jpeg"
@@ -275,6 +377,37 @@ async def test_view_answers_502_when_upstream_fails(http, aioclient_mock):
 async def test_view_answers_502_when_the_body_is_too_large(http, aioclient_mock):
     from custom_components.youtube_miniature.const import MAX_IMAGE_BYTES
 
-    aioclient_mock.get(THUMBNAIL, content=b"x" * (MAX_IMAGE_BYTES + 1))
+    aioclient_mock.get(THUMBNAIL, content=b"x" * (MAX_IMAGE_BYTES + 1), headers=JPEG)
     reponse = await http.get(f"/api/youtube_miniature/{VIDEO_ID}")
     assert reponse.status == 502
+
+
+async def test_view_never_follows_a_redirect(http, aioclient_mock, monkeypatch):
+    """The ytimg URL is the only one fetched: a 3xx elsewhere is refused, never followed."""
+    seen = []
+    match = aioclient_mock.match_request
+
+    async def recording(method, url, *args, **kwargs):
+        seen.append(kwargs)
+        return await match(method, url, *args, **kwargs)
+
+    monkeypatch.setattr(aioclient_mock, "match_request", recording)
+    aioclient_mock.get(THUMBNAIL, status=302, headers={"Location": "https://elsewhere.example/x"})
+    reponse = await http.get(f"/api/youtube_miniature/{VIDEO_ID}")
+    assert reponse.status == 502
+    assert seen and all(k.get("allow_redirects") is False for k in seen)
+
+
+@pytest.mark.parametrize("content_type", [None, "text/html", "application/octet-stream"])
+async def test_view_answers_502_for_a_body_that_is_not_an_image(http, aioclient_mock, content_type):
+    headers = {} if content_type is None else {"Content-Type": content_type}
+    aioclient_mock.get(THUMBNAIL, content=b"<html>consent</html>", headers=headers)
+    reponse = await http.get(f"/api/youtube_miniature/{VIDEO_ID}")
+    assert reponse.status == 502
+
+
+async def test_view_serves_the_upstream_image_type(http, aioclient_mock):
+    aioclient_mock.get(THUMBNAIL, content=b"RIFFwebp", headers={"Content-Type": "image/webp"})
+    reponse = await http.get(f"/api/youtube_miniature/{VIDEO_ID}")
+    assert reponse.status == 200
+    assert reponse.content_type == "image/webp"

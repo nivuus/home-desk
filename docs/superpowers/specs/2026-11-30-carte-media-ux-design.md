@@ -110,22 +110,28 @@ current label (`cards/strings`).
   manifest `requirement`; if its install fails, only this component fails to load, never the
   screen configuration of the three tablets. Enabled by one `youtube_miniature:` line in
   `configuration.yaml`, which the hook reports and never writes (same rule as `vignette`).
-- **Websocket command** `youtube_miniature/rechercher` `{titre, chaine}` → `{url: string|null}`.
-  Runs `yt_dlp` in the executor: flat search of the first 3 results for `"<titre> <chaine>"`,
-  keeps the first whose title AND channel equal the request after normalisation; 10 s timeout.
-  In-memory cache keyed by the normalised pair: positive results for the HA run, negative ones
-  for 1 h. Returns `/api/youtube_miniature/<id>`.
+- **Websocket command** `youtube_miniature/search` `{title, channel}` → `{url: string|null}`
+  (identifiers in English, renamed before the first deploy; each text 1 to 512 code points,
+  refused `invalid_format` otherwise). Runs `yt_dlp` in the executor: flat search of the first
+  3 results for `"<title> <channel>"`, keeps the first whose title AND channel equal the request
+  after normalisation; 10 s timeout, and yt-dlp's own `socket_timeout` of 8 s (the asyncio
+  timeout stops the wait, not the executor thread). In-memory caches keyed by the normalised
+  pair, 256 entries each, least recently used dropped: positive results, and negative ones for
+  1 h. Returns `/api/youtube_miniature/<id>`. A lookup that FAILS (timeout, network, yt-dlp) is
+  not a miss: it is refused with the error code `lookup_failed` and never cached.
 - **View** `/api/youtube_miniature/<id>`, `requires_auth = False` (my call): a `background-image`
   cannot send a token, and `vignette` re-requests without one. Its only gates, both tested:
   `id` must match `^[A-Za-z0-9_-]{11}$` and the only URL ever fetched is
-  `https://i.ytimg.com/vi/<id>/hqdefault.jpg`. Worst case: a LAN client makes HA fetch a public
+  `https://i.ytimg.com/vi/<id>/hqdefault.jpg`, without following redirects (a 3xx is a 502),
+  and only an `image/*` answer is served (anything else is a 502). Worst case: a LAN client makes HA fetch a public
   YouTube thumbnail. Served directly (480 × 360 needs no shrinking), NOT through `vignette`;
   `vignetter()` already returns non-HA-proxy paths unchanged, and the path is same-origin for
   the tones sampler.
 - **App:** when the resolved source has no `affiche`, its `app_name` casefolds to `youtube`, and
   it has a title and a subtitle, the card asks once per pair (module cache), renders the tint
-  meanwhile, and repaints when the URL arrives. `null`, an error, or `unknown_command` (component
-  absent) keep the tint, silently.
+  meanwhile, and repaints when the URL arrives. `null`, `unknown_command` (component absent) or
+  `invalid_format` keep the tint for the page's life, silently; any other error (`lookup_failed`
+  included) keeps the tint and is asked again at the next render.
 
 ### 4b. Tint per app (`app/src/`, new small module)
 

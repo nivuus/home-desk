@@ -8,8 +8,10 @@
  *  At most one request in flight per (title, subtitle) pair. The texts are sent as Home
  *  Assistant published them, whatever their script: the integration folds them (NFC, casefold,
  *  whitespace) for its match. Only a DEFINITIVE answer is remembered for the lifetime of the
- *  page: a URL, no picture (`{url: null}`, or an answer that is not the thumbnail path), or
- *  `unknown_command` (the integration is not loaded). A transient failure — no socket, no answer in time, any other
+ *  page: a URL, no picture (`{url: null}`, or an answer that is not the thumbnail path),
+ *  `unknown_command` (the integration is not loaded) or `invalid_format` (the server's schema
+ *  refuses the pair, e.g. a text past its length bound: asking again would be refused again). A
+ *  transient failure — no socket, no answer in time, the server's `lookup_failed`, any other
  *  refusal — forgets the pair, so the next render of the card asks again; there is no timer of
  *  its own, so a failing server is asked at most once per render. A card without a picture stays
  *  on its app tint, the designed look of a pictureless YouTube card, not a fault to report. */
@@ -17,7 +19,9 @@ import type { ConnexionLike } from './boot/types';
 import { appKey } from './app-tints';
 import { RefusHA } from './connexion';
 
-const COMMAND = 'youtube_miniature/rechercher';
+const COMMAND = 'youtube_miniature/search';
+/** Refusals that the same pair would get again: remembered as no picture. */
+const DEFINITIVE_REFUSALS = new Set(['unknown_command', 'invalid_format']);
 const YOUTUBE = 'youtube';
 
 /** A pair's outcome: its URL, `null` for no picture, or `pending` while the request is out. */
@@ -64,14 +68,14 @@ export function miniatureFor(
   if (known !== undefined) return known === 'pending' || known === null ? undefined : known;
   const w = wiring;
   w.pairs.set(key, 'pending');
-  w.cx.envoyerCommande({ type: COMMAND, titre, chaine: sousTitre }).then(
+  w.cx.envoyerCommande({ type: COMMAND, title: titre, channel: sousTitre }).then(
     (answer) => {
       const url = urlOf(answer);
       w.pairs.set(key, url);
       if (url !== null) w.repaint();
     },
     (error: unknown) => {
-      if (error instanceof RefusHA && error.code === 'unknown_command') w.pairs.set(key, null);
+      if (error instanceof RefusHA && DEFINITIVE_REFUSALS.has(error.code)) w.pairs.set(key, null);
       else w.pairs.delete(key);   // transient: the next render asks again
     },
   );

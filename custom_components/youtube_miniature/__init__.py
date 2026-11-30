@@ -1,7 +1,7 @@
 """Find a YouTube thumbnail for a media card that has no picture.
 
 A Cast device playing YouTube publishes a title and a channel but no
-`entity_picture`. The tablets' media card asks `youtube_miniature/rechercher`
+`entity_picture`. The tablets' media card asks `youtube_miniature/search`
 with that pair; this component searches YouTube with yt-dlp, keeps the first
 result whose title AND channel are equal after Unicode folding, and answers the
 same-origin URL of `ThumbnailView`, which serves the public thumbnail.
@@ -12,15 +12,19 @@ never the screen configuration of the tablets. It is enabled by a
 `youtube_miniature:` line in configuration.yaml, which the package hook reports
 and never writes (same rule as `vignette`).
 
-Contract of the command: `{"url": "/api/youtube_miniature/<id>"}` or
-`{"url": None}`. A failed or timed-out lookup is a miss: logged at debug, never
-an error to the client, whose card simply keeps its tint.
+Contract of the command `{"title": str, "channel": str}` (each 1 to
+`MAX_TEXT_LENGTH` code points): `{"url": "/api/youtube_miniature/<id>"}`, or
+`{"url": None}` when the search found no such video (a miss, cached
+`NEGATIVE_TTL`). A lookup that FAILED (timeout, network, yt-dlp error) is not a
+miss: it is refused with the error code `ERROR_LOOKUP_FAILED`, logged at debug,
+never cached, so the next request searches again.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -32,7 +36,16 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from . import search
-from .const import DOMAIN, LOOKUP_TIMEOUT_S, NEGATIVE_TTL, VIEW_PATH, WS_RECHERCHER
+from .const import (
+    CACHE_SIZE,
+    DOMAIN,
+    ERROR_LOOKUP_FAILED,
+    LOOKUP_TIMEOUT_S,
+    MAX_TEXT_LENGTH,
+    NEGATIVE_TTL,
+    VIEW_PATH,
+    WS_SEARCH,
+)
 from .view import ThumbnailView
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,36 +53,58 @@ _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = vol.Schema({DOMAIN: vol.Schema({})}, extra=vol.ALLOW_EXTRA)
 
 
+_Key = tuple[str, str]
+
+
+class _Failed:
+    """The outcome of a lookup that failed: distinct from a miss (`None`)."""
+
+
+FAILED = _Failed()
+
+_Outcome = str | None | _Failed
+
+
+def _remember[V](entries: OrderedDict[_Key, V], key: _Key, value: V) -> None:
+    """Store `value` as the most recent entry, dropping the least recent past `CACHE_SIZE`."""
+    entries[key] = value
+    entries.move_to_end(key)
+    while len(entries) > CACHE_SIZE:
+        entries.popitem(last=False)
+
+
 @dataclass
 class _Cache:
     """Answers keyed by the normalised (title, channel) pair.
 
-    A hit is kept for the whole HA run (a video id does not change); a miss is
-    kept until `expires`, then searched again. `pending` shares one lookup
-    between identical requests that arrive together (three tablets show the
-    same media card at the same time).
+    A hit is kept while it is among the `CACHE_SIZE` most recently used (a
+    video id does not change); a miss is kept until `expires`, then searched
+    again, within the same bound. A failure is never kept. `pending` shares one
+    lookup between identical requests that arrive together (three tablets show
+    the same media card at the same time).
     """
 
-    hits: dict[tuple[str, str], str] = field(default_factory=dict)
-    misses: dict[tuple[str, str], datetime] = field(default_factory=dict)
-    pending: dict[tuple[str, str], asyncio.Task[str | None]] = field(default_factory=dict)
+    hits: OrderedDict[_Key, str] = field(default_factory=OrderedDict)
+    misses: OrderedDict[_Key, datetime] = field(default_factory=OrderedDict)
+    pending: dict[_Key, asyncio.Task[_Outcome]] = field(default_factory=dict)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the view and the websocket command. No entity, no service."""
     hass.data[DOMAIN] = _Cache()
     hass.http.register_view(ThumbnailView())
-    websocket_api.async_register_command(hass, ws_rechercher)
+    websocket_api.async_register_command(hass, ws_search)
     return True
 
 
-async def _find(hass: HomeAssistant, titre: str, chaine: str) -> str | None:
-    """The video id for the pair, from the cache or from one lookup."""
+async def _find(hass: HomeAssistant, title: str, channel: str) -> _Outcome:
+    """The video id for the pair, from the cache or from one lookup; `FAILED` if it failed."""
     cache: _Cache = hass.data[DOMAIN]
-    key = (search.normalise(titre), search.normalise(chaine))
+    key = (search.normalise(title), search.normalise(channel))
     if not key[0] or not key[1]:
         return None
     if key in cache.hits:
+        cache.hits.move_to_end(key)
         return cache.hits[key]
     expires = cache.misses.get(key)
     if expires is not None and dt_util.utcnow() < expires:
@@ -80,7 +115,7 @@ async def _find(hass: HomeAssistant, titre: str, chaine: str) -> str | None:
         # mid-search cancels only its own wait (`shield`), never the lookup
         # other tablets are waiting on.
         task = hass.async_create_task(
-            _resolve(hass, cache, key, titre, chaine),
+            _resolve(hass, cache, key, title, channel),
             name=f"{DOMAIN} lookup",
             eager_start=False,
         )
@@ -89,44 +124,54 @@ async def _find(hass: HomeAssistant, titre: str, chaine: str) -> str | None:
 
 
 async def _resolve(
-    hass: HomeAssistant, cache: _Cache, key: tuple[str, str], titre: str, chaine: str
-) -> str | None:
-    """Look the pair up once and record the answer in the cache."""
+    hass: HomeAssistant, cache: _Cache, key: _Key, title: str, channel: str
+) -> _Outcome:
+    """Look the pair up once and record a hit or a miss; a failure is returned, not raised.
+
+    Returned rather than raised: the task is shared and may outlive all of its
+    waiters, and an exception nobody retrieves would be logged as an error.
+    """
     try:
-        video_id = await _lookup(hass, titre, chaine)
+        try:
+            video_id = await _lookup(hass, title, channel)
+        except Exception:  # noqa: BLE001 - every failure is the FAILED outcome, logged here
+            _LOGGER.debug("YouTube lookup failed for %r / %r", title, channel, exc_info=True)
+            return FAILED
         if video_id is None:
-            cache.misses[key] = dt_util.utcnow() + NEGATIVE_TTL
+            _remember(cache.misses, key, dt_util.utcnow() + NEGATIVE_TTL)
         else:
             cache.misses.pop(key, None)
-            cache.hits[key] = video_id
+            _remember(cache.hits, key, video_id)
         return video_id
     finally:
         cache.pending.pop(key, None)
 
 
-async def _lookup(hass: HomeAssistant, titre: str, chaine: str) -> str | None:
-    """Run yt-dlp in the executor; any failure is the documented null answer."""
-    try:
-        async with asyncio.timeout(LOOKUP_TIMEOUT_S):
-            # Looked up through the module at call time, so a test can patch it.
-            return await hass.async_add_executor_job(search.lookup, titre, chaine)
-    except Exception:  # noqa: BLE001 - contract: a failed lookup answers null
-        _LOGGER.debug("YouTube lookup failed for %r / %r", titre, chaine, exc_info=True)
-        return None
+async def _lookup(hass: HomeAssistant, title: str, channel: str) -> str | None:
+    """Run yt-dlp in the executor, at most `LOOKUP_TIMEOUT_S`; raises when it fails."""
+    async with asyncio.timeout(LOOKUP_TIMEOUT_S):
+        # Looked up through the module at call time, so a test can patch it.
+        return await hass.async_add_executor_job(search.lookup, title, channel)
+
+
+_TEXT = vol.All(str, vol.Length(min=1, max=MAX_TEXT_LENGTH))
 
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): WS_RECHERCHER,
-        vol.Required("titre"): str,
-        vol.Required("chaine"): str,
+        vol.Required("type"): WS_SEARCH,
+        vol.Required("title"): _TEXT,
+        vol.Required("channel"): _TEXT,
     }
 )
 @websocket_api.async_response
-async def ws_rechercher(
+async def ws_search(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """`youtube_miniature/rechercher` {titre, chaine} -> {url: str | None}."""
-    video_id = await _find(hass, msg["titre"], msg["chaine"])
-    url = None if video_id is None else f"{VIEW_PATH}/{video_id}"
+    """`youtube_miniature/search` {title, channel} -> {url: str | None}, or `lookup_failed`."""
+    outcome = await _find(hass, msg["title"], msg["channel"])
+    if isinstance(outcome, _Failed):
+        connection.send_error(msg["id"], ERROR_LOOKUP_FAILED, "YouTube lookup failed")
+        return
+    url = None if outcome is None else f"{VIEW_PATH}/{outcome}"
     connection.send_result(msg["id"], {"url": url})
