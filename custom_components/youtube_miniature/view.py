@@ -40,23 +40,25 @@ class ThumbnailView(HomeAssistantView):
         if not VIDEO_ID_RE.fullmatch(video_id):
             return web.Response(status=400, text="invalid video id")
         try:
-            body, mime = await _fetch(request, THUMBNAIL_URL.format(video_id=video_id))
+            body = await _fetch(request, THUMBNAIL_URL.format(video_id=video_id))
         except (aiohttp.ClientError, TimeoutError, _UpstreamError) as err:
             _LOGGER.debug("YouTube thumbnail unavailable for %s: %s", video_id, err)
             return web.Response(status=502, text="thumbnail unavailable")
         # A video's thumbnail rarely changes: let the tablets keep it a day.
         return web.Response(
             body=body,
-            content_type=mime,
+            content_type="image/jpeg",
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
 
-async def _fetch(request: web.Request, url: str) -> tuple[bytes, str]:
-    """Read the whole body and its image type, refusing anything past `MAX_IMAGE_BYTES`.
+async def _fetch(request: web.Request, url: str) -> bytes:
+    """Read the whole body, refusing anything past `MAX_IMAGE_BYTES`.
 
     A redirect is an answer, not a hop (`allow_redirects=False`): its 3xx status
-    is refused like any other non-200. The body must be declared `image/*`.
+    is refused like any other non-200. The body must be declared `image/*`; it is
+    served as `image/jpeg` whatever it declared (`hqdefault.jpg` is one), so no
+    other type, `image/svg+xml` included, ever reaches the tablets as such.
 
     Read chunk by chunk to the end (not `content.read(n)`, which stops at the
     first chunk of a chunked response: the bug `vignette` once had).
@@ -76,4 +78,4 @@ async def _fetch(request: web.Request, url: str) -> tuple[bytes, str]:
             if total > MAX_IMAGE_BYTES:
                 raise _UpstreamError(f"body over {MAX_IMAGE_BYTES} bytes")
             chunks.append(chunk)
-        return b"".join(chunks), mime
+        return b"".join(chunks)

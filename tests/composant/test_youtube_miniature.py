@@ -406,8 +406,9 @@ async def test_view_answers_502_for_a_body_that_is_not_an_image(http, aioclient_
     assert reponse.status == 502
 
 
-async def test_view_serves_the_upstream_image_type(http, aioclient_mock):
-    aioclient_mock.get(THUMBNAIL, content=b"RIFFwebp", headers={"Content-Type": "image/webp"})
+
+async def test_view_serves_jpeg_whatever_image_type_upstream_declares(http, aioclient_mock):
+    aioclient_mock.get(THUMBNAIL, content=b"<svg/>", headers={"Content-Type": "image/svg+xml"})
     reponse = await http.get(f"/api/youtube_miniature/{VIDEO_ID}")
     assert reponse.status == 200
-    assert reponse.content_type == "image/webp"
+    assert reponse.content_type == "image/jpeg"

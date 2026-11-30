@@ -56,7 +56,8 @@ def lookup(title: str, channel: str) -> str | None:
     """Search YouTube for `"<title> <channel>"` and return the matching id.
 
     Blocking (network): run it in the executor. `yt_dlp` is imported here, not
-    at module level, so that the component still loads, and answers null, if
+    at module level, so that the component still loads, and answers the
+    `lookup_failed` error, if
     the requirement could not be installed.
     """
     import yt_dlp  # noqa: PLC0415 - lazy on purpose, see above
