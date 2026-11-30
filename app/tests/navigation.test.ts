@@ -587,6 +587,7 @@ describe('vue recette (#recette)', () => {
     'home_stock/recipe/get': () => recette,
     'home_stock/meal/preview': () => apercu,
     'home_stock/meal/validate': () => ({ meal_id: 139 }),
+    call_service: () => null,
   });
 
   /** Un montage de cuisine avec un repas planifié et les trois commandes doublées — le cas
@@ -896,10 +897,13 @@ describe('vue recette (#recette)', () => {
       await m.pousser('timer.cuisine', 'idle', {});
       await ouvrir();
       appuyer(m.racine, '.recette-minuteur');
+      expect(m.envoyerCommande).toHaveBeenCalledWith({
+        type: 'call_service', domain: 'input_text', service: 'set_value',
+        service_data: { entity_id: 'input_text.minuteur_cuisine_nom', value: 'Pâtes' },
+      });
+      await vider();
       expect(m.appelerService).toHaveBeenCalledWith('timer', 'start',
         { entity_id: 'timer.cuisine', duration: '00:10:00' });
-      expect(m.appelerService).toHaveBeenCalledWith('input_text', 'set_value',
-        { entity_id: 'input_text.minuteur_cuisine_nom', value: 'Pâtes' });
     });
 
     // `rendreVueRecette` appelle `actions.minuteur(nom, secondes)` avec la durée du TAG même quand

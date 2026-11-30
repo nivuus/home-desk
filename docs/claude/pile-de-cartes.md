@@ -169,6 +169,12 @@ before ordering. Button: `laterButton` (`cards/actions.ts`).
 
 A stacked block is exactly 264 px: the dots are inside the card.
 
+**Compact row.** Under a card the grid is one row of two places, the timer tile taking one when
+the Ambiance row is dropped. When the screen's pinned controls (`Bouton.epingle`) do not fit in
+what is left, the row becomes three tiles of the same 64 px height, label under the icon and no
+state line (`placesCommandes`/`rangeeCompacte`, `modes.ts`; `.commandes.compacte`, `base.css`).
+The height budget is unchanged. Pins never draw more tiles than places (`epingler`).
+
 ## Card frame
 
 `app/src/rendu/card-frame.ts` + `app/src/styles/cards.css`. 311 x 264, radius 28; header: label
