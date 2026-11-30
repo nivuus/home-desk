@@ -2,7 +2,7 @@
  *  timers, the car's air conditioning and the recipe view — wired once only by `wireScreen`
  *  (`boot/wiring.ts`) under the `initialise` guard: each `brancher*` overwrites a module variable,
  *  calling them again on every redraw would install a fresh closure every 20 s, for nothing. */
-import { listerMinuteurs, premierSlotLibre, bornerDuree, dureeHms, hms } from '../minuteur';
+import { listerMinuteurs, premierSlotLibre, bornerDuree, dureeHms, hms, type SlotMinuteur } from '../minuteur';
 import { brancherMinuteur } from '../rendu/minuteur';
 import { brancherVoiture } from '../rendu/voiture';
 import { brancherRecette } from '../rendu/recette';
@@ -20,6 +20,27 @@ export type Agir = (domaine: string, service: string, entite: string,
 
 /** The timer slots of the room — empty for any room that declares no `piece.minuteurs`. */
 const slots = (s: ScreenState) => s.piece.minuteurs ?? [];
+
+/** Starts a free slot under its label: the label is written FIRST, and the timer only started once
+ *  Home Assistant has answered that call. Measured on the kitchen tablet (2026-11-13): the timer
+ *  was started first and its label written next, two state changes 160 ms apart. The card came
+ *  in under the slot's default name (« N° 1 »), then swapped to « Œufs » while its first swap
+ *  was still crossing — the card flickered between two states. Sending the label first would not
+ *  be enough: Home Assistant runs each `call_service` in its own task, so the order of the sends
+ *  is not the order of the writes. Its answer to `call_service` comes once the service has run.
+ *
+ *  A label that could not be written does not keep the timer from starting: the user asked for
+ *  a timer, and it then rings under its slot's default name, which is what the card shows. */
+function startNamed(s: ScreenState, agir: Agir, slot: SlotMinuteur, nom: string,
+                    duration: string): void {
+  if (s.horsLigne) return;   // `agir` would refuse the start: never write a label for nothing
+  s.cx.envoyerCommande({
+    type: 'call_service', domain: 'input_text', service: 'set_value',
+    service_data: { entity_id: slot.nom, value: nom },
+  })
+    .catch((e: unknown) => console.warn(`timer label not written on ${slot.nom}: ${String(e)}`))
+    .then(() => agir('timer', 'start', slot.timer, { duration }));
+}
 
 /** Task 7: the timers call the `timer.*` services DIRECTLY, never the scripts
  *  `script.toggle_minuteur_cuisine`/`…_plus_5`: those remain for the voice assistant and the old
@@ -54,9 +75,7 @@ export function brancherMinuteurs(s: ScreenState, agir: Agir): void {
     start: () => {
       const slot = premierSlotLibre(s.etat, slots(s));
       if (slot === null) return;   // the three slots filled up in the meantime
-      const t = slots(s)[slot];
-      agir('timer', 'start', t.timer, { duration: dureeHms(s.dureeMinuteur) });
-      agir('input_text', 'set_value', t.nom, { value: s.etiquetteMinuteur ?? '' });
+      startNamed(s, agir, slots(s)[slot], s.etiquetteMinuteur ?? '', dureeHms(s.dureeMinuteur));
       agir('input_number', 'set_value', 'input_number.duree_minuteur_cuisine',
            { value: s.dureeMinuteur });
       location.hash = '';
@@ -145,8 +164,7 @@ export function brancherVueRecette(s: ScreenState, agir: Agir): void {
       }
       const libre = premierSlotLibre(s.etat, slots(s));
       if (libre === null) return;   // the three slots are taken: the button was already greyed out
-      agir('timer', 'start', slots(s)[libre].timer, { duration: hms(secondes) });
-      agir('input_text', 'set_value', slots(s)[libre].nom, { value: nom });
+      startNamed(s, agir, slots(s)[libre], nom, hms(secondes));
     },
   });
 }

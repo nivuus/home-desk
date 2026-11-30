@@ -201,6 +201,12 @@ suivantes par une convention de dépôt, sans filet automatique :
   évite la dépendance circulaire. La prochaine extraction suit la même
   ligne ; ne coupez pas à un nombre de lignes.
 
+## Index — motion bench (detail: `docs/claude/motion-bench.md`)
+
+- `make test-motion` films no video: it steps the real bundle one frame at a time against a fake
+  Home Assistant and fails when a replaced state comes back or a state pops within one frame.
+  Judge an animation change there before judging it on the wall.
+
 ## Index — maison et carte média (détail : `docs/claude/maison-et-budget-media.md`)
 
 - **Sous-entrée maison** (`SUBENTRY_HOUSE = "maison"`, `maison.py`

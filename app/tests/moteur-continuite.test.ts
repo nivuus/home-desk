@@ -164,6 +164,38 @@ describe('fondu croisé sur demande (data-mvt-swap)', () => {
   });
 });
 
+describe('fondus qui se suivent sur la même boîte', () => {
+  // Measured on the kitchen tablet (2026-11-13): two changes of the timer card 150 ms apart left
+  // three ghosts stacked for 1.3 s. The second ghost was laid OVER the first one, still crossing:
+  // opaque, it hid the first, then dissolved onto it, and the oldest state came back on screen.
+  it('le fantôme d\'un second fondu passe SOUS celui qui croise encore : l\'écran ne revient jamais en arrière', () => {
+    const { racine, moteur, appels } = moteurDeTest();
+    const ligne = (etat: string, texte: string) =>
+      `<div data-mvt="ligne:synthese" data-mvt-swap data-mvt-etat="${etat}">${texte}</div>`;
+    moteur.peindre(ligne('a', 'premier'));
+    moteur.peindre(ligne('b', 'deuxième'));
+    moteur.peindre(ligne('c', 'troisième'));
+    expect(appels.map((a) => a.el.textContent)).toEqual(['premier', 'deuxième']);
+    const calque = racine.querySelector('#mvt-fantomes')!;
+    // Painted in order, the last child on top: the oldest ghost stays above the newer one.
+    expect(Array.from(calque.children).map((e) => e.textContent)).toEqual(['deuxième', 'premier']);
+  });
+
+  it('un fondu sur une AUTRE boîte reste au-dessus, à sa place ordinaire', () => {
+    const { racine, moteur } = moteurDeTest({
+      positionDe: (el) => (el.dataset.mvt === 'ligne:loin' ? [500, 500] as const : [0, 0] as const),
+    });
+    const deux = (a: string, b: string) =>
+      `<div data-mvt="ligne:synthese" data-mvt-swap data-mvt-etat="${a}">${a}</div>`
+      + `<div data-mvt="ligne:loin" data-mvt-swap data-mvt-etat="${b}">${b}</div>`;
+    moteur.peindre(deux('a', 'x'));
+    moteur.peindre(deux('b', 'x'));
+    moteur.peindre(deux('b', 'y'));
+    const calque = racine.querySelector('#mvt-fantomes')!;
+    expect(Array.from(calque.children).map((e) => e.textContent)).toEqual(['a', 'x']);
+  });
+});
+
 describe('état de mouvement des cartes', () => {
   const carte = (km: string, act = () => {}): CardFrame => ({
     key: 'voiture', label: 'Voiture', title: '85 %', middle: html`<b>${km}</b> km`,
