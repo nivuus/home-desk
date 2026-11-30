@@ -998,6 +998,10 @@ body {
    `-webkit-line-clamp` is understood by the Chromium WebView of these tablets. */
 .carte .titre.deux-lignes { display: -webkit-box; -webkit-line-clamp: 2;
   -webkit-box-orient: vertical; overflow: hidden; }
+/* Chromium still paints the lines a clamp hides, and a glyph whose ink rises above its line box
+   (accented capitals, stacked marks) shows through under the last kept line: the text past every
+   `.deux-lignes` clamp is painted transparent (`rendu/clamp-ink.ts`). */
+::highlight(clamp-hidden) { color: transparent; }
 .carte .sous-titre { font-size: 12px; font-weight: 500; line-height: 1.2; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }
 
