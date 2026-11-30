@@ -14,7 +14,7 @@
 import { html } from 'lit';
 import type { Frame } from '../boot/frame';
 import type { ScreenState } from '../boot/state';
-import { imageToPaint } from '../boot/card-tones';
+import { imageToPaint, NEUTRAL } from '../boot/card-tones';
 import { openVacuumChoice } from '../boot/vacuum';
 import type { Appareil } from '../configuration';
 import type { CardFrame } from '../rendu/card-frame';
@@ -106,9 +106,7 @@ export function frame(card: Card, _f: Frame, s: ScreenState): CardFrame {
         : { icon: 'lecture', label: S.play, primary: true, act: () => cardAct('vacuum', 'start', id) },
       { icon: 'list', label: S.vacuumRooms, act: () => openVacuumChoice(s, id) },
     ],
-    ...(map !== undefined
-      ? imageToPaint(card.key, map, s.measuredCard)
-      : { background: { kind: 'solid', token: 'neutral' } }),
+    ...(map !== undefined ? imageToPaint(card.key, map, s.measuredCard, NEUTRAL) : NEUTRAL),
     motion: { block: 'bloc:menage' },
   };
 }

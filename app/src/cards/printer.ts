@@ -24,7 +24,7 @@
 import { html } from 'lit';
 import type { Frame } from '../boot/frame';
 import type { ScreenState } from '../boot/state';
-import { imageToPaint } from '../boot/card-tones';
+import { imageToPaint, NEUTRAL } from '../boot/card-tones';
 import type { Appareil } from '../configuration';
 import type { Etat } from '../etat';
 import type { CardButton, CardFrame } from '../rendu/card-frame';
@@ -153,9 +153,7 @@ export function frame(card: Card, f: Frame, s: ScreenState): CardFrame {
           : laterButton(s, card.key),
       press(s.etat, p.arret, { icon: 'stop', label: S.printerStop }),
     ],
-    ...(cover !== undefined
-      ? imageToPaint(card.key, cover, s.measuredCard)
-      : { background: { kind: 'solid', token: 'neutral' } }),
+    ...(cover !== undefined ? imageToPaint(card.key, cover, s.measuredCard, NEUTRAL) : NEUTRAL),
     ...(overlay !== undefined ? { overlay } : {}),
     motion: { block: 'bloc:imprimante' },
   };
