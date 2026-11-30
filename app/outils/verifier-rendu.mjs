@@ -166,15 +166,17 @@ export const RESUME_LONG = 'Meet-up Golf Innovation Auvergne 2026 | French Tech 
  *  déclaration — un plancher qui vérifie ce que le CSS PROMET, jamais un chiffre inventé.
  *
  *  COUVERT (largeur déclarée) :
- *    `.disque` 62 px — les boutons du cadre de carte et le volume de la carte média, disques
- *    `width: 62px; height: 62px`, `flex: none` (`cards.css` ; ex-`.media-bouton`/`.media-pas`
- *    de `media.css`, refonte du 2026-10-24 : `.media-pas` faisait 44 px et le rail de volume
- *    `.media-rail` a disparu).
+ *    `.disque` 62 px — the card frame's buttons, discs `width: 62px; height: 62px`, `flex: none`
+ *    (`cards.css`). The media card's volume discs are gone (media card UX, 2026-11-30): the
+ *    volume is a slide bar now, measured in HEIGHT only (`PLANCHERS_HAUTEUR` below).
+ *    `.carte.media .disque.primaire` 76 px — the media card's play/pause disc (`media.css`,
+ *    `width: 76px`), listed BEFORE `.disque` because the first matching selector wins.
  *  NON COUVERT (aucune largeur déclarée, donc aucun plancher honnête à poser) :
  *    `.ambiance`/`.commande`/`.tuile` (pistes de grille `1fr`), `.xl` (pleine largeur),
  *    `.mode-action` (largeur dictée par son libellé et son `padding`). Pour celles-là, le seul
  *    garde-fou reste le débordement du cadre, déjà en place. */
 const PLANCHERS_LARGEUR = {
+  '.carte.media .disque.primaire': 76,
   '.disque': CIBLE_MIN_PX,
   // Tâche 10 — minuteurs et voiture. `.mn-bouton` (pause/lecture/annuler) et `.mn-etiquette`
   // (choix rapide d'un aliment) déclarent chacun `min-width: 62px` dans `base.css` : le CSS
@@ -193,9 +195,23 @@ const PLANCHERS_LARGEUR = {
   '.mn-etiquette': CIBLE_MIN_PX,
 };
 
+/** Height floors that differ from `CIBLE_MIN_PX`, each the value its CSS declares — the same
+ *  rule as `PLANCHERS_LARGEUR`: a floor checks what the CSS PROMISES, never an invented number.
+ *  The media card's slide bars (`media.css`, `min-height: 44px`): the volume track and the seek
+ *  track are thin bars whose 44 px touch band the spec sets (media card UX, 2026-11-30; global
+ *  constraint "bars >= 44 px tall"). Every other target keeps `CIBLE_MIN_PX`. They declare no
+ *  width (`flex: 1` / the column's width), so no width floor: the frame overflow check is their
+ *  only width guard. The bare `.media-barre` (a player that cannot seek) takes no finger and is
+ *  not a target. */
+const PLANCHERS_HAUTEUR = {
+  '.media-vol-piste': 44,
+  '.media-seek-piste': 44,
+};
+
 const PARAMS_ANALYSE = {
   cibleMin: CIBLE_MIN_PX, contrasteMin: CONTRASTE_MIN, clampsVoulus: CLAMPS_VOULUS,
-  planchersLargeur: PLANCHERS_LARGEUR, overflowVoulus: OVERFLOW_VOULUS,
+  planchersLargeur: PLANCHERS_LARGEUR, planchersHauteur: PLANCHERS_HAUTEUR,
+  overflowVoulus: OVERFLOW_VOULUS,
 };
 
 // Les trois tablettes visées à terme (tâches 11 et 12) — seul `salon` existe pour l'instant.
@@ -1031,7 +1047,10 @@ async function poserInterceptions(ctx, bundle, { sansDvh = false } = {}) {
  *  l'auto-test (mêmes règles, sur des fixtures en mémoire) : un seul endroit qui sait ce qu'est
  *  un défaut. */
 export function analyserRendu(params) {
-  const { cibleMin, contrasteMin, clampsVoulus = [], planchersLargeur = {}, overflowVoulus = [] } = params;
+  const {
+    cibleMin, contrasteMin, clampsVoulus = [], planchersLargeur = {}, planchersHauteur = {},
+    overflowVoulus = [],
+  } = params;
   const app = document.getElementById('app');
   if (!app) return { erreur: 'aucun #app dans le DOM' };
   const cadre = app.getBoundingClientRect();
@@ -1136,17 +1155,23 @@ export function analyserRendu(params) {
   //   `.recette-minuteur`    — bouton de minuteur inline, posé au milieu du texte d'une étape
   //   `.ing-retirer`         — croix de retrait d'un ingrédient (icône seule, 62×62)
   //   `.ing-actions > *`     — Retirer tout / Fermer, dans le panneau
+  // Media card UX (2026-11-30): the volume and seek slide bars (`.media-vol-piste`,
+  // `.media-seek-piste`) are touch targets too, judged against their own declared 44 px height
+  // floor (`planchersHauteur`); without them here a bar shrunk to 30 px would pass unseen.
   const cibles = [...app.querySelectorAll(
     '.ambiance,.commande,.tuile,.xl,.disque,.mode-action,'
     + '.mn-bouton,.mn-nouveau,.mn-ligne,.mn-etiquette,.vt-bouton,'
-    + '.recette-nav > *,.recette-actions > *,.recette-minuteur,.ing-retirer,.ing-actions > *')]
+    + '.recette-nav > *,.recette-actions > *,.recette-minuteur,.ing-retirer,.ing-actions > *,'
+    + '.media-vol-piste,.media-seek-piste')]
     .map((e) => {
       const b = e.getBoundingClientRect();
       const declare = Object.entries(planchersLargeur).find(([sel]) => e.matches(sel));
+      const hauteur = Object.entries(planchersHauteur).find(([sel]) => e.matches(sel));
       return {
         classe: e.className,
         h: Math.round(b.height),
         l: Math.round(b.width),
+        plancherHauteur: hauteur ? hauteur[1] : cibleMin,
         plancherLargeur: declare ? declare[1] : null,
       };
     });
@@ -1263,8 +1288,14 @@ export function analyserRendu(params) {
     jeu,
     debords: [...new Set(debords)],
     cibles: cibles.length,
+    // Informational: the smallest target and ITS floor, so a 44 px slide bar never reads as a
+    // fault next to the 62 px of every other target.
     minCible: cibles.length ? Math.min(...cibles.map((c) => c.h)) : null,
-    ciblesFautives: cibles.filter((c) => c.h < cibleMin),
+    plancherMinCible: cibles.length
+      ? cibles.reduce((a, c) => (c.h < a.h ? c : a)).plancherHauteur : null,
+    // Each target against ITS floor (`planchersHauteur`, else `cibleMin`).
+    ciblesFautives: cibles.filter((c) => c.h < c.plancherHauteur)
+      .map((c) => ({ classe: c.classe, h: c.h, plancher: c.plancherHauteur })),
     // Revue tâche 15 (I2). Seules les cibles à largeur DÉCLARÉE participent : les autres n'ont
     // pas de promesse à tenir.
     ciblesLargeur: cibles.filter((c) => c.plancherLargeur !== null).length,
@@ -1528,8 +1559,13 @@ export function jugerResultat(r) {
     problemes.push('écran de repli affiché à la place du contenu attendu (« Connexion impossible » ou « Session »)');
   }
   if (r.debords.length) problemes.push(`déborde : ${r.debords.join(', ')}`);
-  if (r.minCible !== null && r.minCible < CIBLE_MIN_PX) {
-    problemes.push(`cible trop petite (${r.minCible} px < ${CIBLE_MIN_PX} px : ${r.ciblesFautives.map((c) => c.classe).join(', ')})`);
+  // Judged per target against its own floor, never `minCible` against one uniform floor: a 44 px
+  // slide bar is correct, a 44 px disc is not. One group per floor, smallest faulty height first.
+  if (r.ciblesFautives.length) {
+    const parPlancher = new Map();
+    for (const c of r.ciblesFautives) parPlancher.set(c.plancher, [...(parPlancher.get(c.plancher) ?? []), c]);
+    problemes.push('cible trop petite (' + [...parPlancher].map(([plancher, cs]) =>
+      `${Math.min(...cs.map((c) => c.h))} px < ${plancher} px : ${cs.map((c) => c.classe).join(', ')}`).join(' ; ') + ')');
   }
   // Revue tâche 15 (I2) : le défaut historique agissait en LARGEUR (`flex-shrink` sur l'axe
   // principal), et rien ne la mesurait. Message distinct de « trop petite » : les deux ne se
@@ -1561,7 +1597,7 @@ function ligne(nomVue, r, jugement) {
   const marque = jugement.ok ? '✓' : '✗';
   const base = r.erreur
     ? `erreur — ${r.erreur}`
-    : `marge ${r.marge} px (droite ${r.margeDroite} px), ${r.cibles} cible(s), plus petite ${r.minCible ?? 'aucune'} px, pire contraste ${r.pireContraste ? r.pireContraste.ratio + ':1' : 'n/a'}`;
+    : `marge ${r.marge} px (droite ${r.margeDroite} px), ${r.cibles} cible(s), plus petite ${r.minCible ?? 'aucune'} px${r.minCible === null ? '' : ` (plancher ${r.plancherMinCible} px)`}, pire contraste ${r.pireContraste ? r.pireContraste.ratio + ':1' : 'n/a'}`;
   // Ronde de correction 1 : les troncatures VOULUES sont imprimées ici aussi, pas seulement dans
   // la boucle des modes. Sans cette ligne, les douze vues de pages réelles (trois pièces × quatre
   // vues) étaient totalement muettes sur un texte clampé et coupé : ni fautif, ni rapporté. Une
@@ -3069,7 +3105,7 @@ async function verifierModes(nav, HA_URL, jetons, bundle) {
       console.log(`  ${jugement.ok ? '✓' : '✗'} mode ${mode.nom} — hauteur demandée `
         + `${hauteur === null ? 'NON MESURABLE' : `${hauteur} px`} / `
         + `${HAUTEUR} px (reste ${reste === null ? '?' : `${reste} px`}), ${r.cibles} cible(s), plus petite `
-        + `${r.minCible ?? 'aucune'} px, pire contraste calculé `
+        + `${r.minCible ?? 'aucune'} px${r.minCible === null ? '' : ` (plancher ${r.plancherMinCible} px)`}, pire contraste calculé `
         + `${r.pireContraste ? `${r.pireContraste.ratio}:1` : 'n/a'}`
         + `${r.animationsEnCours ? ', ⚠ une animation tournait encore à la mesure' : ''}`
         + `${r.clampes.length ? `, borné à 2 lignes (voulu) : ${r.clampes.map((c) => `« ${c.texte} »`).join(', ')}` : ''}`
@@ -3273,14 +3309,14 @@ const FIXTURES = [
     // Ronde de correction 1 : l'intitulé promettait « .media-bouton à 57 px » alors que la
     // fixture n'écrasait QUE le rail — la sortie le disait, pas le titre. Un intitulé qui promet
     // une preuve non faite est précisément le défaut que ce plan a rencontré le plus souvent.
-    // Les trois boutons sont réellement à 57 px ; le disque `.media-pas` reste à 62.
+    // The three buttons really are 57 px; a fourth, compliant 62 px disc stays unflagged.
     nom: 'boutons de transport sous la cible tactile (.media-bouton à 57 px)',
     html: gabaritFixture(`
       <div style="width:279px;display:flex;align-items:center;gap:10px;background:${CONTENEUR};">
         <div class="bouton disque" style="width:62px;height:57px;background:${PRIMAIRE};"></div>
         <div class="bouton disque" style="width:62px;height:57px;background:${PRIMAIRE};"></div>
         <div class="bouton disque" style="width:62px;height:57px;background:${PRIMAIRE};"></div>
-        <div class="media-pas disque" style="width:62px;height:62px;background:${PRIMAIRE};"></div>
+        <div class="conforme disque" style="width:62px;height:62px;background:${PRIMAIRE};"></div>
       </div>
     `),
     attendu: (j) => !j.ok && /cible trop petite \(57 px[^)]*bouton disque/.test(j.raison),
@@ -3305,14 +3341,33 @@ const FIXTURES = [
     description: 'un `.media-bouton` de 57 px de LARGE (62 px de haut) doit être signalé — il ne l\'était pas',
   },
   {
-    // Le disque de volume est un `.media-pas` de 62 px depuis la refonte (`media.css`) : même
-    // défaut que le précédent, même plancher, et c'est la LARGEUR seule qui est en faute.
-    nom: 'volume − / + écrasé EN LARGEUR (.media-pas à 57 × 62)',
+    // Media card UX (2026-11-30): the volume discs became a slide bar. Its declared floor is
+    // 44 px of HEIGHT (`PLANCHERS_HAUTEUR`); a bar squeezed under it must be flagged.
+    nom: 'barre de volume sous sa cible tactile (.media-vol-piste à 40 px)',
     html: gabaritFixture(`
-      <div class="media-pas disque" style="width:57px;height:62px;background:${PRIMAIRE};color:${SUR_PRIMAIRE};">−</div>
+      <div class="media-vol-piste" style="width:200px;height:40px;min-height:0;background:${CONTENEUR};"></div>
     `),
-    attendu: (j) => !j.ok && /cible trop étroite[^)]*media-pas disque 57×62/.test(j.raison) && !/trop petite/.test(j.raison),
-    description: 'un `.media-pas` de 57 px de LARGE doit être signalé trop étroit, et seulement ça',
+    attendu: (j) => !j.ok && /cible trop petite \(40 px < 44 px : media-vol-piste/.test(j.raison),
+    description: 'a 40 px volume bar must be flagged against its own 44 px floor',
+  },
+  {
+    // Counter-proof: a bar at its declared 44 px (both bars) is compliant, not "under 62 px".
+    nom: 'barres de volume et de lecture à 44 px — conformes',
+    html: gabaritFixture(`
+      <div class="media-vol-piste" style="width:200px;height:44px;background:${CONTENEUR};"></div>
+      <div class="media-seek-piste" style="width:200px;height:44px;background:${CONTENEUR};"></div>
+    `),
+    attendu: (j) => j.ok,
+    description: 'two 44 px slide bars must be accepted',
+  },
+  {
+    // Counter-proof: the 44 px bar floor did not loosen the 62 px one; a 44 px disc stays a fault.
+    nom: 'disque à 44 px — toujours sous la cible tactile de 62 px',
+    html: gabaritFixture(`
+      <div class="bouton disque" style="width:62px;height:44px;background:${PRIMAIRE};"></div>
+    `),
+    attendu: (j) => !j.ok && /cible trop petite \(44 px < 62 px : bouton disque/.test(j.raison),
+    description: 'a 44 px disc must still be flagged against the 62 px floor',
   },
   {
     // Ronde de correction 1 de la tâche 13, LE cas que son premier jet avait rendu muet :

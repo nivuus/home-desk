@@ -236,6 +236,11 @@ suivantes par une convention de dépôt, sans filet automatique :
   assombrissement de la pochette : `app/src/poster-filter.ts` (une seule
   définition pour le calque et l'échantillonneur, jamais dans une feuille de
   style) ; contrôle de rendu `app/outils/verifier-carte-media.mjs`.
+- **Media card UX** (spec `docs/superpowers/specs/2026-11-30-carte-media-ux-design.md`):
+  relative slide primitive `app/src/stack/slide-bar.ts`, volume bar
+  `app/src/rendu/media-volume.ts`, seek bar `app/src/rendu/media-progress.ts` (both 44 px
+  touch bands, checked by `verifier-rendu.mjs`); YouTube thumbnail from title and channel via
+  `custom_components/youtube_miniature/` and `app/src/youtube-thumb.ts`.
 
 ## Dettes connues du composant, reportées au 3b/3c
 
