@@ -17,6 +17,7 @@
 import { SEUIL_PX, DELAI_SECOURS_MS } from '../geste';
 import { minuteurFnParDefaut } from '../minuteurs';
 import { holdRepeat, type HoldTiming } from '../hold-repeat';
+import { OWN_GESTURE_ATTR } from './slide-bar';
 
 /** The card's translation when it changes or snaps back: short, a slide and nothing else. */
 export const SLIDE_MS = 180;
@@ -39,7 +40,7 @@ export function attachSwipe(
 ): () => void {
   type Gesture = {
     id: number; x0: number; y0: number; dx: number;
-    phase: 'pending' | 'swiping' | 'dropped';   // dropped: a vertical move, not ours
+    phase: 'pending' | 'swiping' | 'dropped';   // dropped: a vertical move or a bar's own, not ours
     safety: ReturnType<typeof setTimeout>;
   };
   let g: Gesture | null = null;
@@ -73,7 +74,10 @@ export function attachSwipe(
     h.onTouch();
     // A release the WebView never delivers must not leave the card offset and locked for good.
     const safety = minuteurFn(() => { const lost = end(); if (lost) slide(offset(lost.dx)); }, DELAI_SECOURS_MS);
-    g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, phase: 'pending', safety };
+    // A contact that starts on a bar owning its gesture (`slide-bar.ts`) is the bar's: opened
+    // already dropped, it keeps the one-contact lock above and never moves the card.
+    const owned = e.target instanceof Element && e.target.closest(`[${OWN_GESTURE_ATTR}]`) !== null;
+    g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, phase: owned ? 'dropped' : 'pending', safety };
   }
 
   /** The gesture belongs to the pointer that opened it: a phantom's moves and release are not its. */
