@@ -1,6 +1,7 @@
 name: App
 
-# The tablet app (app/): its vitest suite, the type check of its source, and the tracked dist/.
+# The tablet app (app/): the type check of its source and the tracked dist/. Its vitest suite and
+# the motion bench run in ci.yml's `app` job.
 # dist/ is versioned (the package ships by `git archive HEAD`, without Node on the target), so a
 # source change without a rebuild ships stale code; the build is reproducible (the version stamp
 # is a content hash), so a clean rebuild must give back exactly what is committed.
@@ -11,13 +12,12 @@ on:
     branches: [main]
 
 jobs:
-  checks:
+  typecheck:
     uses: nivuus/.github/.github/workflows/ci-node.yml@main
     with:
-      # vitest 5 needs Node >= 22.12.
       node-version: "24"
       working-directory: app
-      scripts: typecheck test
+      scripts: typecheck
 
   dist:
     name: dist/ matches a clean build
