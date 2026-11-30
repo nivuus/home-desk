@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-import threading
 import types
 import unicodedata
 from datetime import timedelta
@@ -148,23 +147,52 @@ async def test_ws_serves_an_equivalent_pair_from_cache(client):
     assert lookup.call_count == 1
 
 
-async def test_ws_concurrent_identical_requests_share_one_lookup(client):
-    released = threading.Event()
-    calls = []
+# The harness's `async_add_executor_job` runs its target inline on the loop,
+# so a blocking fake `lookup` would stall it. Concurrency is exercised with an
+# async fake of `_lookup` (the executor call), gated by an asyncio.Event.
 
-    def slow_lookup(titre, chaine):
+
+def _gated_lookup(calls, released):
+    async def fake(hass, titre, chaine):
         calls.append((titre, chaine))
-        released.wait(5)
+        await released.wait()
         return VIDEO_ID
+    return fake
 
-    with patch.object(search, "lookup", side_effect=slow_lookup):
+
+async def test_ws_concurrent_identical_requests_share_one_lookup(hass, client):
+    calls, released = [], asyncio.Event()
+    with patch("custom_components.youtube_miniature._lookup", _gated_lookup(calls, released)):
         for _ in range(3):
             await client.send_json_auto_id(
                 {"type": WS_RECHERCHER, "titre": "77 ANOMALIES", "chaine": "Doc Seven"})
-        await asyncio.sleep(0.05)
+        while not calls:
+            await asyncio.sleep(0)
+        # Let the two other handlers reach the pending lookup before release.
+        for _ in range(20):
+            await asyncio.sleep(0)
         released.set()
         reponses = [await client.receive_json() for _ in range(3)]
     assert [r["result"] for r in reponses] == [{"url": f"/api/youtube_miniature/{VIDEO_ID}"}] * 3
+    assert len(calls) == 1
+
+
+async def test_a_cancelled_waiter_does_not_cancel_the_others(hass, client):
+    """A tablet disconnecting mid-search cancels its own wait, not the lookup."""
+    from custom_components.youtube_miniature import _find
+
+    calls, released = [], asyncio.Event()
+    with patch("custom_components.youtube_miniature._lookup", _gated_lookup(calls, released)):
+        first = hass.async_create_task(_find(hass, "T", "C"))
+        second = hass.async_create_task(_find(hass, "T", "C"))
+        while not calls:
+            await asyncio.sleep(0)
+        assert not first.done()
+        first.cancel()
+        released.set()
+        assert await second == VIDEO_ID
+        with pytest.raises(asyncio.CancelledError):
+            await first
     assert len(calls) == 1
 
 

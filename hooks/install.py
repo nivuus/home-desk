@@ -15,10 +15,12 @@ QUATRE REGLES.
    orpheline que personne ne lira serait pire que refuser.
 
 2. IL REMPLACE CE QUI PORTE SON NOM, IL COPIE DANS CE QU'IL PARTAGE.
-   `www/wallpanel/` et les `custom_components/` qu'il livre (vignette,
-   home_desk, youtube_miniature) portent le nom du package : ils sont remplaces en entier, sans quoi un fichier retire entre
+   `www/wallpanel/` et `custom_components/vignette/` portent le nom du
+   package : ils sont remplaces en entier, sans quoi un fichier retire entre
    deux versions et les __pycache__ perimes survivraient — des fichiers
    fantomes que Home Assistant chargerait.
+   The component trees it ships (`home_desk`, `youtube_miniature`) are
+   replaced the same way: no other package writes into them.
    `www/` et `packages/` sont PARTAGES : douze occupants mesures dans le
    premier au 2026-09-05 (HACS, nivuus-panel, media, uploaded, deux
    sauvegardes datees...), et le fragment d'intents de `home-stock` dans le
