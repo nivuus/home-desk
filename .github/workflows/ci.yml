@@ -15,6 +15,14 @@ jobs:
   app:
     name: app (vitest + motion bench)
     runs-on: ubuntu-latest
+    # Playwright's own image, as its CI guide recommends: it carries the
+    # browsers and their system libraries, so the job no longer depends on
+    # the runner's OS (`playwright install --with-deps` refused ubuntu-latest
+    # once it became 26.04). The tag MUST equal the @playwright/test version
+    # pinned in app/package.json - bump both together.
+    container:
+      image: mcr.microsoft.com/playwright:v1.60.0-noble
+      options: --user 1001
     defaults:
       run:
         working-directory: app
@@ -27,8 +35,6 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - run: npm ci
       - run: npm test
-      # The browser version is pinned by the @playwright/test version in package.json.
-      - run: npx playwright install --with-deps chromium
       - run: npm run test:motion
       - if: failure()
         uses: actions/upload-artifact@v7
