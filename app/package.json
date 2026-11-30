@@ -22,7 +22,7 @@
     "@webgpu/types": "^0.1.74",
     "ajv": "^8.20.0",
     "esbuild": "^0.25.0",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.0.1",
     "playwright-core": "^1.60.0",
     "rollup": "^4.9.0",
     "rollup-plugin-import-css": "^3.5.0",
