@@ -197,7 +197,9 @@ describe('no hard-coded text on the screens', () => {
       'binary_sensor.distributeur_de_croquettes_probleme': 'on', 'binary_sensor.eversweet_3_pro_uvc_niveau_d_eau': 'on',
       'lock.aqara_smart_lock_u200_lite': 'unlocked',
     });
-    const alerts = M.alertes.collecterAlertes(etat, 0);
+    // The door speaks only once it has stayed unlocked five minutes (`DELAI_SERRURE_MS`).
+    const unlocked = etat.lire('lock.aqara_smart_lock_u200_lite')!.changeLe;
+    const alerts = M.alertes.collecterAlertes(etat, unlocked + 5 * 60_000);
     expect(alerts).toHaveLength(3);
     // The cat's name is a fact of this house, not a word: it is the one name here not marked.
     for (const a of alerts) expect(unmarked(`${a.sujet} ${a.texte}`).replace('Soraya', '')).not.toMatch(/\p{Script=Latin}/u);
