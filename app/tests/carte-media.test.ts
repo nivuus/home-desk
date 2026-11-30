@@ -346,6 +346,7 @@ describe('media card — seeking', () => {
     piste(c)!.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
     piste(c)!.dispatchEvent(slide('pointerdown', 100));
     piste(c)!.dispatchEvent(slide('pointermove', 300));   // +1/2 of 245 s from 61 s
+    vi.advanceTimersByTime(16);                           // the drag repaints on the next frame
     // 183 s, not the brief's `3:23`: 61 + 122.5 snaps to whole seconds.
     expect(times(c)).toEqual(['3:03', '−1:02']);
     expect(c.querySelector('.media-progression')!.hasAttribute(GLISSE_ATTR)).toBe(true);
@@ -376,6 +377,7 @@ describe('media card — seeking', () => {
     piste(c)!.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
     piste(c)!.dispatchEvent(slide('pointerdown', 100));
     piste(c)!.dispatchEvent(slide('pointermove', 300));
+    vi.advanceTimersByTime(16);
     const tick = () => writeProgress(c, { secondes: 61, duree: 245, avance: true, ancreMs: 0 }, 5_000, true);
     tick();
     expect(times(c)).toEqual(['3:03', '−1:02']);

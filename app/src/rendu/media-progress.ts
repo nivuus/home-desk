@@ -67,44 +67,52 @@ export function writeProgress(card: HTMLElement, a: Ancre, horlogeMs: number, mo
   if (moveRail && rail) rail.style.setProperty('--progression', String(fractionAncree(a, horlogeMs)));
 }
 
-/** The seek target on screen, at most one (one media card, one finger). `fraction` is the
- *  target as a fraction of `duree`; `published` is what Home Assistant had published when the
- *  target was set, so only a NEW publication can count as reaching it. */
+/** A seek target waiting on its player, one per entity: the stack paints a frame for EVERY
+ *  card at every paint, and two seekable sources (a `cinema` card and a `media` card) render
+ *  rows side by side, so one player's render must never touch another's target. `fraction` is
+ *  the target as a fraction of `duree`; `published` is what Home Assistant had published when
+ *  the target was set, so only a NEW publication can count as reaching it. */
 type Pending = {
-  entity: string; duree: number; fraction: number; sliding: boolean; published: string;
+  duree: number; fraction: number; sliding: boolean; published: string;
   expiry?: ReturnType<typeof setTimeout>;
 };
-let pending: Pending | null = null;
+const pending = new Map<string, Pending>();
 
-/** The slide in progress: the track it started on (a repaint may show another track mid-slide,
- *  which must neither receive this seek nor show its target), its starting value, and whether it
- *  resumed a target still waiting for Home Assistant. Kept here, not in the handlers, because
- *  every move repaints and a repaint installs new handlers. */
+/** The slide in progress, at most one (one finger): the track it started on (a repaint may hand
+ *  the row another track mid-slide, which must neither receive this seek nor show its target),
+ *  its starting value, and whether it resumed a target still waiting for Home Assistant. Kept
+ *  here, not in the handlers, because every move repaints and a repaint installs new handlers. */
 type Slide = { entity: string; duree: number; start: number; resumed: boolean };
 let slide: Slide | null = null;
+
+/** At most one drag repaint per animation frame: with a step of one second, a long track changes
+ *  value on almost every `pointermove`, and each repaint is a whole `dessiner()` on a tablet with
+ *  little memory to spare. The frame repaints with the target as it is by then: the last value. */
+let frameArmed = false;
 
 const publication = (p: Progress): string => `${p.position}|${p.majLe ?? ''}`;
 const sameTrack = (t: { entity: string; duree: number }, p: Progress): boolean =>
   t.entity === p.entite && t.duree === p.duree;
 
-function drop(): void {
-  if (pending !== null) clearTimeout(pending.expiry);
-  pending = null;
+function drop(entity: string): void {
+  clearTimeout(pending.get(entity)?.expiry);
+  pending.delete(entity);
 }
 
-/** The target the row shows, or null for the live position. A target of another track is
- *  dropped once no finger holds it; a released one is dropped as soon as Home Assistant
- *  publishes a position near it. `live` is the live position at this render, in seconds. */
+/** The target the row of `p` shows, or null for the live position. It reads only `p.entite`'s
+ *  own target, and clears it only on what that player publishes, once no finger holds it: a new
+ *  track (another duration), or a new position near the target. `live` is the live position at
+ *  this render, in seconds. */
 function shownTarget(p: Progress, live: number): number | null {
-  const t = pending;
-  if (t === null) return null;
-  if (!sameTrack(t, p)) {
-    if (!t.sliding) drop();
+  const t = pending.get(p.entite);
+  if (t === undefined) return null;
+  if (t.duree !== p.duree) {
+    if (!t.sliding) drop(p.entite);
     return null;
   }
   if (!t.sliding && publication(p) !== t.published
     && Math.abs(live - t.fraction * t.duree) <= SEEK_TOLERANCE_S) {
-    drop();
+    drop(p.entite);
     return null;
   }
   return t.fraction;
@@ -112,13 +120,13 @@ function shownTarget(p: Progress, live: number): number | null {
 
 /** The handlers of the seek track. `liveFraction` is the live position at touch-down. */
 function seekBar(p: Progress, liveFraction: () => number, act: Act, repaint: () => void,
-  minuteurFn: typeof setTimeout): SlideHandlers {
-  const wait = (t: Pending): void => {
+  minuteurFn: typeof setTimeout, frame: (cb: () => void) => void): SlideHandlers {
+  const wait = (entity: string, t: Pending): void => {
     t.sliding = false;
     clearTimeout(t.expiry);
     t.expiry = minuteurFn(() => {
-      if (pending !== t) return;
-      pending = null;
+      if (pending.get(entity) !== t) return;
+      pending.delete(entity);
       repaint();
     }, PENDING_MS);
   };
@@ -126,38 +134,41 @@ function seekBar(p: Progress, liveFraction: () => number, act: Act, repaint: () 
     // Whole seconds: under half a second of travel nothing moves.
     step: 1 / p.duree,
     start: () => {
-      const resumed = pending !== null && sameTrack(pending, p);
+      const waiting = pending.get(p.entite);
+      const resumed = waiting !== undefined && waiting.duree === p.duree;
       if (resumed) {
-        clearTimeout(pending!.expiry);
-        pending!.sliding = true;
-      } else drop();
-      slide = { entity: p.entite, duree: p.duree, start: resumed ? pending!.fraction : liveFraction(), resumed };
+        clearTimeout(waiting.expiry);
+        waiting.sliding = true;
+      } else drop(p.entite);
+      slide = { entity: p.entite, duree: p.duree, start: resumed ? waiting.fraction : liveFraction(), resumed };
       return slide.start;
     },
     onMove: (v) => {
       const s = slide;
       if (s === null || !sameTrack(s, p)) return;
-      if (pending === null) {
-        pending = { entity: s.entity, duree: s.duree, fraction: v, sliding: true, published: publication(p) };
-      } else pending.fraction = v;
-      repaint();
+      const t = pending.get(s.entity);
+      if (t === undefined) {
+        pending.set(s.entity, { duree: s.duree, fraction: v, sliding: true, published: publication(p) });
+      } else t.fraction = v;
+      if (frameArmed) return;
+      frameArmed = true;
+      frame(() => { frameArmed = false; repaint(); });
     },
     onEnd: (v) => {
       const s = slide;
       slide = null;
       if (s === null) return;
-      if (!sameTrack(s, p)) {
-        // The track changed under the finger: this target means nothing on the new one.
-        drop();
-      } else if (v !== s.start && pending !== null) {
-        pending.fraction = v;
+      const t = pending.get(s.entity);
+      if (t !== undefined && sameTrack(s, p) && v !== s.start) {
+        t.fraction = v;
         act('media_player', 'media_seek', s.entity, { seek_position: Math.round(v * s.duree) });
-        wait(pending);
-      } else if (s.resumed && pending !== null) {
-        // A tap on a target still waiting: it keeps waiting.
-        pending.fraction = s.start;
-        wait(pending);
-      } else drop();   // a tap, or a slide brought back to its start: nothing asked
+        wait(s.entity, t);
+      } else if (t !== undefined && s.resumed) {
+        // Nothing asked (a tap, or the track changed under the finger): the target set before
+        // this slide keeps waiting for its player.
+        t.fraction = s.start;
+        wait(s.entity, t);
+      } else drop(s.entity);   // a tap, a slide brought back to its start, or a changed track
       repaint();
     },
   }, minuteurFn);
@@ -177,6 +188,8 @@ export function progressRow(
   horloge: () => number = horlogeMonotone,
   // Injectable like `slideBar`'s: the pending target's expiry and the slide's safety net.
   minuteurFn: typeof setTimeout = minuteurFnParDefaut,
+  // Injectable: the animation frame that gates the drag's repaints.
+  frame: (cb: () => void) => void = (cb) => { requestAnimationFrame(() => cb()); },
 ): TemplateResult | '' {
   if (p === undefined) return '';
   const now = horloge();
@@ -189,7 +202,7 @@ export function progressRow(
     : { secondes: Math.round(target * live.duree), duree: live.duree, avance: false, ancreMs: now };
   const elapsed = secondesAncrees(a, now);
   const bar = p.peutChercher
-    ? track(seekBar(p, () => fractionAncree(live, horloge()), act, repaint, minuteurFn))
+    ? track(seekBar(p, () => fractionAncree(live, horloge()), act, repaint, minuteurFn, frame))
     : html`<div class="media-barre"><div class="media-barre-plein"></div></div>`;
   return html`<div class="media-progression" style="--progression:${fractionAncree(a, now)}"
     data-mvt="detail:media-progression" ?data-own-gesture=${p.peutChercher}

@@ -3,7 +3,7 @@
  *  when a released target gives way to Home Assistant, and what a track change does to it. */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from 'lit';
-import { progressRow, GLISSE_ATTR, SEEK_TOLERANCE_S } from '../src/rendu/media-progress';
+import { progressRow, writeProgress, GLISSE_ATTR, SEEK_TOLERANCE_S } from '../src/rendu/media-progress';
 import { PENDING_MS } from '../src/rendu/media-volume';
 import type { SourceResolue } from '../src/media';
 
@@ -16,10 +16,16 @@ let act: ReturnType<typeof vi.fn>;
 let clock = 0;
 /** What Home Assistant publishes now; every repaint renders it. */
 let shown: Progress = TRACK;
+/** The animation frames asked for and not yet run: `flush` runs them. */
+let frames: (() => void)[] = [];
+const frame = (cb: () => void) => { frames.push(cb); };
+const flush = () => { for (const cb of frames.splice(0)) cb(); };
+/** Every repaint the row asks for. */
+let repaints = 0;
 
 function draw(p: Progress = shown): HTMLElement {
   shown = p;
-  render(progressRow(p, 0, act, () => draw(), () => clock), hote);
+  render(progressRow(p, 0, act, () => { repaints++; draw(); }, () => clock, undefined, frame), hote);
   return hote.querySelector<HTMLElement>('.media-progression')!;
 }
 const piste = () => {
@@ -43,9 +49,12 @@ beforeEach(() => {
   act = vi.fn();
   clock = 0;
   shown = TRACK;
+  frames = [];
+  repaints = 0;
   draw();
 });
 afterEach(() => {
+  flush();                              // no drag repaint left armed for the next test
   vi.advanceTimersByTime(PENDING_MS);   // no target survives into the next test
   vi.useRealTimers();
 });
@@ -100,6 +109,7 @@ describe('seek bar', () => {
   it('a slide brought back to its start seeks nothing and leaves no target', () => {
     piste().dispatchEvent(ev('pointerdown', 100));
     piste().dispatchEvent(ev('pointermove', 400));
+    flush();
     expect(elapsed()).toBe('1:31');
     piste().dispatchEvent(ev('pointermove', 100));
     piste().dispatchEvent(ev('pointerup', 100));
@@ -119,6 +129,60 @@ describe('seek bar', () => {
     piste().dispatchEvent(ev('pointerup', 500));
     expect(act).not.toHaveBeenCalled();
     expect(draw(next).hasAttribute(GLISSE_ATTR)).toBe(false);
+  });
+
+  it('the drag repaints at most once per animation frame, with the last value', () => {
+    piste().dispatchEvent(ev('pointerdown', 100));
+    for (const x of [300, 310, 320, 330]) piste().dispatchEvent(ev('pointermove', x));
+    expect(repaints).toBe(0);
+    flush();
+    expect(repaints).toBe(1);
+    expect(elapsed()).toBe('1:24');   // 61 + 23 s: the last move
+    piste().dispatchEvent(ev('pointermove', 400));
+    flush();
+    expect(repaints).toBe(2);
+    expect(elapsed()).toBe('1:31');
+    piste().dispatchEvent(ev('pointerup', 400));
+  });
+
+  it('the tick moves the row again once the target clears', () => {
+    const card = document.createElement('div');
+    card.appendChild(hote);
+    seek(30);
+    const tick = () => writeProgress(card, { secondes: 61, duree: 245, avance: true, ancreMs: 0 }, 2000, true);
+    tick();
+    expect(elapsed()).toBe('1:31');
+    draw({ ...TRACK, position: 92 });   // the player reached the target
+    tick();
+    expect(elapsed()).toBe('1:03');
+    expect(hote.querySelector<HTMLElement>('.media-progression')!.style.getPropertyValue('--progression'))
+      .toBe(String(63 / 245));
+  });
+
+  it('player per player: another seekable row never clears this one\'s target', () => {
+    const OTHER: Progress = { ...TRACK, entite: 'media_player.cast', position: 10, duree: 600 };
+    const other = document.createElement('div');
+    const drawOther = (p: Progress = OTHER) => render(progressRow(p, 0, act, () => {}, () => clock, undefined, frame), other);
+    seek(30);                            // A released at 91 s, waiting on its player
+    drawOther();                         // the stack paints B's card too
+    expect(draw().hasAttribute(GLISSE_ATTR)).toBe(true);
+    expect(elapsed()).toBe('1:31');
+    drawOther({ ...OTHER, position: 91 });   // even B publishing A's target position
+    expect(elapsed()).toBe('1:31');
+    expect(draw().hasAttribute(GLISSE_ATTR)).toBe(true);
+    // A's own near publication still clears it.
+    draw({ ...TRACK, position: 91 });
+    expect(draw().hasAttribute(GLISSE_ATTR)).toBe(false);
+  });
+
+  it('player per player: a target still times out while another row renders', () => {
+    const OTHER: Progress = { ...TRACK, entite: 'media_player.cast', position: 10, duree: 600 };
+    const other = document.createElement('div');
+    seek(30);
+    render(progressRow(OTHER, 0, act, () => {}, () => clock, undefined, frame), other);
+    vi.advanceTimersByTime(PENDING_MS);
+    expect(elapsed()).toBe('1:01');
+    expect(draw().hasAttribute(GLISSE_ATTR)).toBe(false);
   });
 
   it('a player without SEEK draws the bare bar', () => {
