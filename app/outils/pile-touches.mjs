@@ -80,6 +80,20 @@ const tapOn = (on) => async (page, t) => {
   await t.end();
 };
 
+/** Final review, finding 8: the seek track's touch target overhangs its row by 25 px below
+ *  (`.media-seek-piste`), and on a source without a volume row it reaches into the top of the
+ *  76 px play disc (measured: 3.6 px). The disc must win there. The volume row is taken out of
+ *  the painted card to lay the card out as such a source's. */
+const tapDiscTopWithoutVolume = async (page, t) => {
+  await page.evaluate(() => document.querySelector('.carte .media-volume').remove());
+  const box = await page.locator(PAUSE).boundingBox();
+  const seek = await page.locator('.media-seek-piste').boundingBox();
+  const p1 = { x: box.x + box.width / 2, y: box.y + 2, id: 1 };
+  if (p1.y >= seek.y + seek.height) throw new Error('the seek track does not reach the disc: nothing to check');
+  await t.start([p1]);
+  await t.end();
+};
+
 /** What the page shows right now, logged as `check.*` for the scenario's verdict. */
 const look = (page, when) => page.evaluate((w) => {
   const camera = document.querySelector('.carte .carte-camera');
@@ -142,6 +156,10 @@ export const SCENARIOS = [
   { what: `a tap on the elapsed time that slides ${TAP_SLIDE_PX} px seeks nothing`,
     run: tapOn(ELAPSED), contacts: 1,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 0 },
+  { what: 'a tap on the top of the play disc, under the seek track\'s overhang, pauses and never seeks',
+    run: tapDiscTopWithoutVolume, contacts: 1,
+    expected: (log) => acts(log).length === 1 && acts(log)[0] !== 'media_player.media_seek'
+      && swipes(log).length === 0 },
   { what: 'holding the printer\'s camera button shows the camera over the 264 px card; lifting hides it',
     card: ['imprimante', 'camera'], run: holdCamera, contacts: 1,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 0
