@@ -1,0 +1,50 @@
+name: App
+
+# The tablet app (app/): its vitest suite, the type check of its source, and the tracked dist/.
+# dist/ is versioned (the package ships by `git archive HEAD`, without Node on the target), so a
+# source change without a rebuild ships stale code; the build is reproducible (the version stamp
+# is a content hash), so a clean rebuild must give back exactly what is committed.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  checks:
+    uses: nivuus/.github/.github/workflows/ci-node.yml@main
+    with:
+      # vitest 5 needs Node >= 22.12.
+      node-version: "24"
+      working-directory: app
+      scripts: typecheck test
+
+  dist:
+    name: dist/ matches a clean build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Rebuild
+        working-directory: app
+        run: npm run build
+
+      - name: Fail on any difference with the committed output
+        run: |
+          changes="$(git status --porcelain -- dist contrat app/src/styles/jetons.css)"
+          if [ -n "$changes" ]; then
+            echo "The committed build output differs from a clean build:"
+            echo "$changes"
+            git diff --stat -- dist contrat app/src/styles/jetons.css
+            echo "Run 'npm run build' in app/ and commit the result."
+            exit 1
+          fi
+          echo "dist/ matches a clean build."
