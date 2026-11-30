@@ -65,7 +65,8 @@ describe('media card — layout', () => {
     const c = rendre(BASE);
     expect(c.dataset.zone).toBe('blocCentral');
     expect(c.dataset.mvt).toBe('bloc:media');
-    expect(c.dataset.mvtEtat).toBe('Les trois Mousquetaires');
+    // The title, then the drawn poster (`motionState`, `rendu/card-frame.ts`).
+    expect(c.dataset.mvtEtat).toMatch(/^Les trois Mousquetaires\|[0-9a-z]+$/);
   });
 
   it('no progress row without progression', () => {

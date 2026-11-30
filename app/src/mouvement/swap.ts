@@ -47,6 +47,12 @@ export function sameBox(a: Mark, b: Mark): boolean {
     && near(p.size[0], q.size[0]) && near(p.size[1], q.size[1]);
 }
 
+/** Two boxes share at least one pixel. */
+function overlap(a: Box, b: Box): boolean {
+  return a.at[0] < b.at[0] + b.size[0] && b.at[0] < a.at[0] + a.size[0]
+    && a.at[1] < b.at[1] + b.size[1] && b.at[1] < a.at[1] + a.size[1];
+}
+
 /** The URL of the `background-image: url(...)` the card frame (`rendu/card-frame.ts`) sets on
  *  `.carte-image`. The media card never puts an `<img>` in its flow: this is the ONLY way to know
  *  whether a poster exists and where to preload it. The browser always normalises the property to
@@ -97,7 +103,31 @@ export function createSwapper(t: SwapTools) {
     });
   }
 
-  const ghostOf = (m: Mark | undefined) => (m ? layer.fantomer(m) : null);
+  /** The swap ghosts still on screen, oldest first, with the box each one covers. */
+  const live = new Map<HTMLElement, Box>();
+
+  /** A new swap on a box whose previous swap is still crossing lays its ghost UNDER the older
+   *  ghost, never over it. Laid over it (the layer's default, last child on top), the new ghost —
+   *  opaque, the state just before this change — hid the older one, then dissolved onto it: the
+   *  oldest state came back on screen. Measured on the kitchen tablet (2026-11-13): a timer card
+   *  changed twice 150 ms apart and showed three ghosts stacked for 1.3 s. Under it, the screen
+   *  shows exactly what it showed the frame before, and each ghost dissolves in the order of the
+   *  changes. */
+  function ghostOf(m: Mark | undefined): HTMLElement | null {
+    if (m === undefined) return null;
+    const ghost = layer.fantomer(m);
+    if (ghost === null) return null;
+    for (const g of live.keys()) if (!g.isConnected) live.delete(g);
+    const box = boxOf(m);
+    for (const [older, b] of live) {
+      if (overlap(b, box) && older.parentElement !== null) {
+        older.parentElement.insertBefore(ghost, older);
+        break;
+      }
+    }
+    live.set(ghost, box);
+    return ghost;
+  }
 
   /** A swap played at once. `before` must carry the old content: a mark of the survey taken
    *  BEFORE the painting, with its frozen copy when `lit` rewrites the node in place. */
