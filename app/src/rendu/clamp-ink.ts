@@ -14,8 +14,9 @@
  *  ellipsis are untouched, the DOM that `lit` owns is never modified, and only the hidden lines
  *  lose their ink. Measured on Chromium 119 (the tablets' WebView) and 148.
  *
- *  When it is recomputed: after every paint (`boot/draw.ts`), when a font finishes loading
- *  (`boot/wiring.ts`), and when a clamped element changes size (a `ResizeObserver` on each one,
+ *  When it is recomputed: after every paint (`boot/draw.ts`) for an element whose text or box
+ *  changed, when a font finishes loading (`boot/wiring.ts`, every element), and when a clamped
+ *  element changes size (a `ResizeObserver` on each one,
  *  re-measuring that element alone), which covers a line break moved by anything outside
  *  `dessiner()`. An element whose text does not overflow its clamp hides nothing.
  *
@@ -39,19 +40,29 @@ export function hiddenStart(lines: readonly (number | null)[], clamp: number): n
   return lines.findIndex((line) => line !== null && line >= clamp);
 }
 
-/** The range of `el`'s text past its `clamp` lines, across all its text nodes, or null. */
+/** The range of `el`'s text past its `clamp` lines, across all its text nodes, or null. Measures
+ *  characters in order and stops at the first hidden one: what follows it is hidden whatever its
+ *  line, so it is never measured. */
 export function hiddenRange(el: Element, clamp: number, lineOf: LineOfChar): Range | null {
+  const nodes = textNodes(el);
+  for (const node of nodes) {
+    for (let offset = 0; offset < node.length; offset++) {
+      if (hiddenStart([lineOf(node, offset)], clamp) < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, offset);
+      const last = nodes[nodes.length - 1];
+      range.setEnd(last, last.length);
+      return range;
+    }
+  }
+  return null;
+}
+
+function textNodes(el: Element): Text[] {
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) nodes.push(n as Text);
-  const chars = nodes.flatMap((node) => Array.from({ length: node.length }, (_, offset) => ({ node, offset })));
-  const at = hiddenStart(chars.map((c) => lineOf(c.node, c.offset)), clamp);
-  if (at < 0) return null;
-  const range = document.createRange();
-  range.setStart(chars[at].node, chars[at].offset);
-  const last = nodes[nodes.length - 1];
-  range.setEnd(last, last.length);
-  return range;
+  return nodes;
 }
 
 /** The laid-out line of each character of `el`, counted from its content top in its own line
@@ -91,8 +102,32 @@ const hidden = new Map<HTMLElement, Range>();
 const observed = new Set<HTMLElement>();
 let observer: ResizeObserver | undefined;
 
-/** Measures `el` again; true when what it hides changed. */
-function update(el: HTMLElement): boolean {
+/** What a clamp's line breaks depend on, besides the font: its text nodes (lit may replace one,
+ *  which a kept range would still point into), their text, and its box. */
+type Layout = { nodes: Text[]; texts: string[]; w: number; h: number; sh: number };
+
+/** The layout each clamped element was last measured in. */
+const measuredIn = new Map<HTMLElement, Layout>();
+
+function layoutOf(el: HTMLElement): Layout {
+  const nodes = textNodes(el);
+  return { nodes, texts: nodes.map((n) => n.data), w: el.clientWidth, h: el.clientHeight, sh: el.scrollHeight };
+}
+
+const sameLayout = (a: Layout | undefined, b: Layout): boolean => a !== undefined
+  && a.w === b.w && a.h === b.h && a.sh === b.sh && a.nodes.length === b.nodes.length
+  && a.nodes.every((n, i) => n === b.nodes[i] && a.texts[i] === b.texts[i]);
+
+/** Measures `el` again, unless its layout is the one already measured and `remeasure` is false;
+ *  true when what it hides changed. */
+function update(el: HTMLElement, remeasure: boolean): boolean {
+  if (!el.isConnected) {
+    measuredIn.delete(el);
+  } else {
+    const layout = layoutOf(el);
+    if (!remeasure && sameLayout(measuredIn.get(el), layout)) return false;
+    measuredIn.set(el, layout);
+  }
   const next = el.isConnected ? rangeFor(el) : null;
   if (same(hidden.get(el), next)) return false;
   if (next === null) hidden.delete(el);
@@ -108,13 +143,16 @@ const supported = (): boolean => typeof CSS !== 'undefined' && 'highlights' in C
   && typeof Highlight === 'function';
 
 /** Paints transparent, under `root`, the text of every clamped element past its clamp, and
- *  watches each one's size so a later line break is followed without a paint. */
-export function hideClampedInk(root: ParentNode): void {
+ *  watches each one's size so a later line break is followed without a paint. An element whose
+ *  text and box are those it was last measured in is not measured again: a paint that changed
+ *  nothing costs no layout read per character. `remeasure` measures every one regardless: a
+ *  font that finished loading moves line breaks without changing either. */
+export function hideClampedInk(root: ParentNode, remeasure = false): void {
   if (!supported()) return;
   if (observer === undefined && typeof ResizeObserver === 'function') {
     observer = new ResizeObserver((entries) => {
       let changed = false;
-      for (const e of entries) changed = update(e.target as HTMLElement) || changed;
+      for (const e of entries) changed = update(e.target as HTMLElement, true) || changed;
       if (changed) publish();
     });
   }
@@ -123,11 +161,12 @@ export function hideClampedInk(root: ParentNode): void {
     if (el.isConnected) continue;
     observed.delete(el);
     observer?.unobserve(el);
+    measuredIn.delete(el);
     changed = hidden.delete(el) || changed;
   }
   for (const el of Array.from(root.querySelectorAll<HTMLElement>(CLAMPED))) {
     if (!observed.has(el)) { observed.add(el); observer?.observe(el); }
-    changed = update(el) || changed;
+    changed = update(el, remeasure) || changed;
   }
   if (changed) publish();
 }

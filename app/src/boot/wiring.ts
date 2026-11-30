@@ -153,7 +153,7 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
   brancherMiniature(s.cx, s.dessiner);
   onTonesReady(s.dessiner);
   // A font that finishes loading moves the line breaks: the clamped ink is placed again.
-  document.fonts?.addEventListener('loadingdone', () => hideClampedInk(s.racine));
+  document.fonts?.addEventListener('loadingdone', () => hideClampedInk(s.racine, true));
   wireCardActions(agir);
   brancherMinuteurs(s, agir);
   brancherClim(s, agir);
