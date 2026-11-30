@@ -9,7 +9,18 @@ export type Jetons = {
 
 export type EvenementEtat = {
   entity_id: string; state: string; attributes: Record<string, unknown>;
+  /** When the STATE last changed, as Home Assistant reports it (ISO 8601). Carried by every state
+   *  object, in `get_states` as in `state_changed`; absent from states the page makes up itself. */
+  last_changed?: string;
 };
+
+/** The fields of a Home Assistant state object this page reads. */
+function versEvenement(n: { entity_id: string; state: string; attributes: Record<string, unknown>; last_changed?: unknown }): EvenementEtat {
+  return {
+    entity_id: n.entity_id, state: n.state, attributes: n.attributes,
+    ...(typeof n.last_changed === 'string' ? { last_changed: n.last_changed } : {}),
+  };
+}
 
 /** A refusal from Home Assistant, with ITS CODE.
  *
@@ -149,12 +160,14 @@ export class Connexion {
    *  guard, each reconnection stacked one more `setInterval` — fatal on a tablet with 130 MB
    *  free that regularly drops off the Wi-Fi. */
   private silenceArme = false;
+  /** The attempt in progress (token refresh, then socket creation), returned to every caller
+   *  that arrives meanwhile: two overlapping calls must never open two sockets. */
+  private ouverture: Promise<void> | null = null;
+  /** A retry timer is pending: every failure — a socket that closes, an attempt that throws —
+   *  goes through `reconnecter()`, and without this guard each one started a chain of its own. */
+  private reconnexionPrevue = false;
   /** Same once-only guard as `silenceArme`, for the page visibility listener. */
   private repriseArmee = false;
-  /** The refresh in flight, shared by every caller of `jetonValide` until it settles. Home
-   *  Assistant accepts concurrent uses of one refresh token, but two refreshes racing would each
-   *  write a different access token back to storage, the last one winning by chance. */
-  private rafraichissement: Promise<Jetons> | null = null;
   private readonly deps: DependancesConnexion;
 
   constructor(jetons: Jetons, deps: Partial<DependancesConnexion> = {}) {
@@ -272,7 +285,8 @@ export class Connexion {
     // Left alone, the first tick after an hour-long freeze would grey the screen out for the
     // second the fresh socket takes to answer.
     this.lastMessageAt = Date.now();
-    void this.connecter().catch(() => this.reconnecter());
+    // A failed attempt schedules its own retry inside `connecter()`.
+    void this.connecter();
   }
 
   private armerReprise() {
@@ -284,26 +298,42 @@ export class Connexion {
     });
   }
 
-  async connecter(): Promise<void> {
+  /** Opens the connection, SINGLE-FLIGHT: a call while an attempt is in progress returns that
+   *  attempt, and a call while the socket is CONNECTING or OPEN returns at once.
+   *
+   *  `startScreen()` connects to resolve the configuration, then passes THE SAME instance to the
+   *  body, which calls `connecter()` again; and the start-up retry, the body's retry and this
+   *  object's own reconnection may all ask at the same time after a Home Assistant restart or a
+   *  Wi-Fi drop. The guard used to recognise an OPEN socket only: a socket still CONNECTING, or an
+   *  attempt still refreshing its token, let a second socket through — the older one's handlers
+   *  then wrote to the newer one, and each such race leaked an idle authenticated socket.
+   *
+   *  A CLOSED (or CLOSING) socket does not hold the guard: that is the real reconnection. A test
+   *  double without `readyState` passes the guard as before.
+   *
+   *  The caller still learns about a failure (the promise rejects), but it no longer has to
+   *  retry: a failed attempt is retried by this object, on the same backoff as a dropped socket
+   *  (`reconnecter`). */
+  connecter(): Promise<void> {
     this.armerSurveillanceSilence();
     this.armerReprise();
+    if (this.ouverture) return this.ouverture;
+    const etat = this.ws?.readyState;
+    if (etat === 0 || etat === 1) return Promise.resolve();
+    const tentative = this.ouvrir();
+    this.ouverture = tentative;
+    tentative.then(
+      () => { this.ouverture = null; },
+      () => { this.ouverture = null; this.reconnecter(); },
+    );
+    return tentative;
+  }
 
-    // Idempotent on purpose: `startScreen()` connects to resolve the configuration, then passes
-    // THE SAME instance to the body, which calls `connecter()` again. Without this guard, the
-    // second opening would replace `this.ws`; the old socket would fire its `onclose`, hence
-    // `reconnecter()`, and the page would go into a reconnection loop without any drop having
-    // happened.
-    //
-    // The guard does NOT hinder real reconnection: when `ws.onclose` calls `connecter()` again,
-    // `readyState` is CLOSED (3), never OPEN. And a test double without `readyState`
-    // (`undefined !== 1`) passes the guard as before.
-    //
-    // CONNECTING (0) counts as already connecting since `reprendre` became a second entry point:
-    // a backoff timer armed before the screen went off can fire while the fresh socket is still
-    // opening, and must not open a third one beside it.
-    if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) return;
-
-    await this.jetonValide();
+  private async ouvrir(): Promise<void> {
+    if (doitRafraichir(this.jetons, Date.now())) {
+      this.jetons = await rafraichir(this.jetons, this.deps.fetchFn, Date.now());
+      this.deps.stockage.setItem('hassTokens', JSON.stringify(this.jetons));
+    }
     const url = this.deps.origineWs + '/api/websocket';
     const ws = new this.deps.WebSocketImpl(url);
     this.ws = ws;
@@ -313,8 +343,10 @@ export class Connexion {
     this.etatsDemandes = false;
     this.authentifiee = false;
 
+    // Every handler acts on ITS socket only: a socket that is no longer the current one (dropped
+    // and replaced) must neither write to its successor nor start a reconnection of its own.
     ws.onmessage = (ev) => {
-      if (this.ws !== ws) return;   // abandoned by `reprendre`: what it buffered is stale
+      if (ws !== this.ws) return;   // dropped, or abandoned by `reprendre`: what it buffered is stale
       this.lastMessageAt = Date.now();
       const m = JSON.parse(ev.data);
       if (m.type === 'auth_required') {
@@ -338,8 +370,7 @@ export class Connexion {
         // Home Assistant's code (`unknown_command` = a component too old for this page).
         console.error('abonnement refusé', m.error?.code, m.error?.message);
       } else if (m.type === 'event' && m.event?.data?.new_state) {
-        const n = m.event.data.new_state;
-        this.emettre({ entity_id: n.entity_id, state: n.state, attributes: n.attributes });
+        this.emettre(versEvenement(m.event.data.new_state));
       } else if (m.type === 'result' && this.enAttenteCommandes.has(m.id)) {
         const p = this.enAttenteCommandes.get(m.id)!;
         this.enAttenteCommandes.delete(m.id);
@@ -349,59 +380,32 @@ export class Connexion {
           m.error?.message ?? 'commande refusée',
         ));
       } else if (m.type === 'result' && Array.isArray(m.result)) {
-        for (const n of m.result)
-          this.emettre({ entity_id: n.entity_id, state: n.state, attributes: n.attributes });
+        for (const n of m.result) this.emettre(versEvenement(n));
       }
     };
-    ws.onclose = () => { if (this.ws === ws) this.reconnecter(); };
+    ws.onclose = () => { if (ws === this.ws) this.reconnecter(); };
   }
 
-  /** An access token Home Assistant will accept now, refreshed first when it is about to expire
-   *  (`doitRafraichir`) and written back to storage. The single refresh path of the page: the
-   *  socket opening (`connecter`) and the REST loaders (`boot/loaders.ts`) both go through here.
+  /** Task 9: single entry point of the internal reconnection, reached both from `ws.onclose`
+   *  (websocket drop) and from `connecter()` when an attempt itself fails (`rafraichir()` refuses
+   *  the refresh token, or the network drops at the wrong moment). Before task 9, a throwing
+   *  attempt stopped the reconnection chain for good, silently, and the screen stayed frozen on
+   *  stale data.
    *
-   *  The REST loaders used to read the token from storage as is, and only `connecter()` refreshed
-   *  it — that is, only when a socket was (re)opened. A wall tablet keeps one socket for days and
-   *  the token lives 30 minutes, so every forecast and calendar request past that half hour got a
-   *  401 (measured on 2026-11-27: ~175 a day across the three tablets), and both blocks vanished.
+   *  At most ONE timer is pending (`reconnexionPrevue`): a failure arriving while a retry is
+   *  already scheduled joins it instead of starting a second chain.
    *
-   *  Concurrent callers share one refresh (`rafraichissement`). Rejects when Home Assistant
-   *  refuses the refresh token; the next call tries again. */
-  async jetonValide(): Promise<string> {
-    if (doitRafraichir(this.jetons, Date.now())) {
-      this.rafraichissement ??= rafraichir(this.jetons, this.deps.fetchFn, Date.now())
-        .then((j) => {
-          this.jetons = j;
-          this.deps.stockage.setItem('hassTokens', JSON.stringify(j));
-          return j;
-        })
-        .finally(() => { this.rafraichissement = null; });
-      await this.rafraichissement;
-    }
-    return this.jetons.access_token;
-  }
-
-  /** Task 9: single entry point of the internal reconnection, called both by `ws.onclose`
-   *  (websocket drop) and by the `.catch` below when the attempt itself fails. Before this fix,
-   *  only `ws.onclose` rescheduled anything: `setTimeout(() => void this.connecter(), d)` caught
-   *  nothing, so if `connecter()` threw — `rafraichir()` refuses the refresh token (revoked), or
-   *  the network drops at the wrong moment — the rejection became unobserved (silent in
-   *  production) AND the reconnection chain stopped for good: since `connecter()` had thrown
-   *  before creating a new websocket, no `ws.onclose` was set again to retry later. On a Wi-Fi
-   *  drop lasting as long as it takes an access token to expire (30 min, the HA server is also
-   *  the house's access point), the screen then stayed frozen on stale data, silently, without
-   *  ever retrying again — the failure path this task targets.
-   *
-   *  This internal reconnection deliberately bypasses the orchestration of `demarrage.ts`
-   *  (`tenter()`, which only watches the very first connection `await cx.connecter()`): it will
-   *  therefore never display `startupError()`, whatever the number of failures. It is not what
-   *  makes a lasting failure visible — that is `surSilence`, wired by `demarrage.ts` onto the
-   *  timer armed only once at the top of `connecter()` (`armerSurveillanceSilence`), which keeps
-   *  running without interruption whatever happens here, as long as the `Connexion` object
-   *  exists. */
+   *  This internal reconnection never displays `startupError()`. It is not what makes a lasting
+   *  failure visible — that is `surSilence`, wired by `demarrage.ts` onto the timer armed only
+   *  once at the top of `connecter()` (`armerSurveillanceSilence`), which keeps running whatever
+   *  happens here, as long as the `Connexion` object exists. */
   private reconnecter() {
+    if (this.reconnexionPrevue) return;
+    this.reconnexionPrevue = true;
     const d = delaiReconnexion(this.attempt++);
-    setTimeout(() => { void this.connecter().catch(() => this.reconnecter()); }, d);
+    // The attempt's own failure is handled inside `connecter()` (it schedules the next retry),
+    // so the promise is deliberately not awaited here.
+    setTimeout(() => { this.reconnexionPrevue = false; void this.connecter(); }, d);
   }
 
   private emettre(e: EvenementEtat) { for (const cb of this.rappelsEtat) cb(e); }

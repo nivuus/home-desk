@@ -74,7 +74,6 @@ function connexionFactice(): ConnexionLike {
     // fichier ne teste le grisage, donc pas besoin de faire autre chose que satisfaire le type.
     surSilence: (_cb: (ms: number) => void) => {},
     listerTaches: async () => [],
-    jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
     abonner: () => {},
   };
@@ -515,7 +514,6 @@ describe('navigation (nuit / toute la maison)', () => {
           appelerService: vi.fn(),
           surSilence: (_cb: (ms: number) => void) => {},
           listerTaches: async () => [],
-          jetonValide: async () => 'a',
       envoyerCommande: async () => { throw new Error('websocket indisponible'); },
       abonner: () => {},
         }),
@@ -619,7 +617,9 @@ describe('vue recette (#recette)', () => {
   };
   /** Les commandes `home_stock/*` réellement parties, dans l'ordre. */
   const envoyees = (m: { envoyerCommande: { mock: { calls: unknown[][] } } }) =>
-    m.envoyerCommande.mock.calls.map((c) => c[0] as Record<string, unknown>);
+    m.envoyerCommande.mock.calls.map((c) => c[0] as Record<string, unknown>)
+      // The weather and calendar loaders share the same channel (`call_service`), not this view.
+      .filter((c) => String(c.type).startsWith('home_stock/'));
 
   it('affiche le repas suivant sur l accueil et l ouvre au contact', async () => {
     const m = await monterCuisine();
