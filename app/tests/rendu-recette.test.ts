@@ -2,9 +2,11 @@
 import { render } from 'lit';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  brancherRecette, decouperEnUnites, etapeSource, etendreIndexSource, reScinder, rendreVueRecette,
-  type ContexteMinuteurs, type VueRecette,
+  brancherRecette, rendreVueRecette, type ContexteMinuteurs, type VueRecette,
 } from '../src/rendu/recette';
+import {
+  decouperEnUnites, etapeSource, etendreIndexSource, reScinder,
+} from '../src/rendu/recette-scinder';
 
 const BASE: VueRecette = {
   etiquette: 'Dîner · 20 h', plat: 'Bol lentilles',

@@ -6,7 +6,7 @@ import type { Frame } from '../boot/frame';
 import type { ScreenState } from '../boot/state';
 import type { CardFrame } from '../rendu/card-frame';
 import { ligneEtape } from '../rendu/defaut';
-import { etapeSource } from '../rendu/recette';
+import { etapeSource } from '../rendu/recette-scinder';
 import type { Card } from '../stack/types';
 import { S } from './strings';
 
