@@ -9,7 +9,7 @@ vi.mock('../src/rendu/poster-sampler', async (original) => ({
   tonesFor,
 }));
 
-const { imageToPaint, measureCard, afterCardPaint } = await import('../src/boot/card-tones');
+const { imageToPaint, measureCard, afterCardPaint, afterPlainCardPaint, NEUTRAL } = await import('../src/boot/card-tones');
 
 const SOURCE = { nom: 'Musique', titre: 'Nude', affiche: '/api/vignette?url=a' } as SourceResolue;
 const SPEC = { w: 311, h: 260, boxes: [{ x: 16, y: 12, w: 80, h: 15 }] };
@@ -50,20 +50,22 @@ afterEach(() => { document.body.innerHTML = ''; });
 const KEY = 'media:music';
 const OLD = '/api/vignette?url=old';
 const NEW = '/api/vignette?url=new';
+/** What a card draws without an image: here the YouTube tint. */
+const PLAIN = { background: { kind: 'tint', color: '#7a1c14', tones: {} } } as Parameters<typeof imageToPaint>[3];
 /** `tonesFor` answering per URL, as the cache would. */
 const byUrl = (m: Record<string, unknown>) => tonesFor.mockImplementation((url: string) => m[url] ?? { status: 'pending' });
 
 describe('imageToPaint', () => {
   it('pending, without asking, until this very card was measured', () => {
-    expect(imageToPaint(KEY, NEW, null)).toEqual({ background: { kind: 'image', url: NEW }, tones: { status: 'pending' } });
+    expect(imageToPaint(KEY, NEW, null, PLAIN)).toEqual({ background: { kind: 'image', url: NEW }, tones: { status: 'pending' } });
     // Another card's measurement never lends its image: the vacuum card never shows a poster.
-    expect(imageToPaint('aspirateur:r', NEW, { key: KEY, url: OLD, spec: SPEC }).tones.status).toBe('pending');
+    expect(imageToPaint('aspirateur:r', NEW, { key: KEY, url: OLD, spec: SPEC }, PLAIN).tones!.status).toBe('pending');
     expect(tonesFor).not.toHaveBeenCalled();
   });
 
   it('asks the sampler with the measured card for the same image', () => {
     tonesFor.mockReturnValue(READY);
-    expect(imageToPaint(KEY, NEW, { key: KEY, url: NEW, spec: SPEC }))
+    expect(imageToPaint(KEY, NEW, { key: KEY, url: NEW, spec: SPEC }, PLAIN))
       .toEqual({ background: { kind: 'image', url: NEW }, tones: READY });
     expect(tonesFor).toHaveBeenCalledWith(NEW, SPEC);
   });
@@ -73,7 +75,7 @@ describe('imageToPaint', () => {
   it('a new image still being read keeps the old image and its tones', () => {
     const old = { status: 'ready', tones: { text: '#old' } };
     byUrl({ [OLD]: old });
-    expect(imageToPaint(KEY, NEW, { key: KEY, url: OLD, spec: SPEC }))
+    expect(imageToPaint(KEY, NEW, { key: KEY, url: OLD, spec: SPEC }, PLAIN))
       .toEqual({ background: { kind: 'image', url: OLD }, tones: old });
     // The new reading was started by this very paint, with the card's boxes.
     expect(tonesFor).toHaveBeenCalledWith(NEW, SPEC);
@@ -82,7 +84,7 @@ describe('imageToPaint', () => {
   it('swaps once the new reading is ready, and that paint asks no second one', () => {
     const fresh = { status: 'ready', tones: { text: '#new' } };
     byUrl({ [OLD]: READY, [NEW]: fresh });
-    const painted = imageToPaint(KEY, NEW, { key: KEY, url: OLD, spec: SPEC });
+    const painted = imageToPaint(KEY, NEW, { key: KEY, url: OLD, spec: SPEC }, PLAIN);
     expect(painted).toEqual({ background: { kind: 'image', url: NEW }, tones: fresh });
     const { s, minuteurFn } = screen(card());
     s.measuredCard = { key: KEY, url: OLD, spec: SPEC };
@@ -91,17 +93,74 @@ describe('imageToPaint', () => {
     expect(minuteurFn).not.toHaveBeenCalled();
   });
 
-  it('a new image that cannot be read paints the theme card, as before', () => {
+  // Formerly the theme card for one paint, then `plain` on the next: `afterCardPaint` recorded the
+  // unreadable image as the card's own and asked a repaint. Now `plain` at once, and it stays.
+  it('a new image that cannot be read replacing an earlier one: plain, at once and after', () => {
     for (const status of ['failed', 'unreadable']) {
       byUrl({ [OLD]: READY, [NEW]: { status } });
-      expect(imageToPaint(KEY, NEW, { key: KEY, url: OLD, spec: SPEC }))
-        .toEqual({ background: { kind: 'image', url: NEW }, tones: { status } });
+      const { s } = screen(card());
+      s.measuredCard = { key: KEY, url: OLD, spec: SPEC };
+      expect(imageToPaint(KEY, NEW, s.measuredCard, PLAIN)).toBe(PLAIN);
+      afterPlainCardPaint(s, KEY);
+      expect(imageToPaint(KEY, NEW, s.measuredCard, PLAIN)).toBe(PLAIN);
     }
+  });
+
+  // The YouTube thumbnail found for a card on its app tint: the card stays on the tint while the
+  // thumbnail is read, then swaps once — never tint, theme card, thumbnail.
+  it('a card measured without an image keeps its plain background while the image is read', () => {
+    byUrl({});
+    expect(imageToPaint(KEY, NEW, { key: KEY, url: null, spec: SPEC }, PLAIN)).toBe(PLAIN);
+    expect(tonesFor).toHaveBeenCalledWith(NEW, SPEC);
+    const fresh = { status: 'ready', tones: { text: '#new' } };
+    byUrl({ [NEW]: fresh });
+    expect(imageToPaint(KEY, NEW, { key: KEY, url: null, spec: SPEC }, PLAIN))
+      .toEqual({ background: { kind: 'image', url: NEW }, tones: fresh });
+  });
+
+  // Final review, finding 4: a thumbnail the server answered but that fails to load (502) turned
+  // the card on its tint into the theme card. With no image of its own to keep, an image that
+  // cannot be read leaves the card on what it draws without one.
+  it('an image that cannot be read, on a card shown without an image, keeps the plain background', () => {
+    for (const status of ['failed', 'unreadable']) {
+      byUrl({ [NEW]: { status } });
+      expect(imageToPaint(KEY, NEW, { key: KEY, url: null, spec: SPEC }, PLAIN)).toBe(PLAIN);
+    }
+  });
+
+  it('an image that cannot be read on its first appearance falls back on the plain background', () => {
+    // First paint: pending (not measured yet), so the card was measured WITH that image.
+    for (const status of ['failed', 'unreadable']) {
+      byUrl({ [NEW]: { status } });
+      expect(imageToPaint(KEY, NEW, { key: KEY, url: NEW, spec: SPEC }, PLAIN)).toBe(PLAIN);
+    }
+  });
+
+  it('the meal, vacuum and printer cards keep their neutral background for an unreadable image', () => {
+    byUrl({ [NEW]: { status: 'unreadable' } });
+    expect(imageToPaint('repas', NEW, { key: 'repas', url: NEW, spec: SPEC }, NEUTRAL)).toBe(NEUTRAL);
+    expect(imageToPaint('repas', NEW, { key: 'repas', url: null, spec: SPEC }, NEUTRAL)).toBe(NEUTRAL);
+  });
+
+  it('the plain paint is stable: measured plain again, the next paint is plain again', () => {
+    byUrl({ [NEW]: { status: 'failed' } });
+    const { s } = screen(card());
+    s.measuredCard = { key: KEY, url: NEW, spec: SPEC };
+    expect(imageToPaint(KEY, NEW, s.measuredCard, PLAIN)).toBe(PLAIN);
+    afterPlainCardPaint(s, KEY);
+    expect(s.measuredCard).toEqual({ key: KEY, url: null, spec: SPEC });
+    expect(imageToPaint(KEY, NEW, s.measuredCard, PLAIN)).toBe(PLAIN);
+  });
+
+  it('another card measured without an image lends nothing: pending, as on a first appearance', () => {
+    byUrl({});
+    expect(imageToPaint(KEY, NEW, { key: 'media:other', url: null, spec: SPEC }, PLAIN))
+      .toEqual({ background: { kind: 'image', url: NEW }, tones: { status: 'pending' } });
   });
 
   it('an old image the cache no longer holds ready: pending on the new one', () => {
     byUrl({});
-    expect(imageToPaint(KEY, NEW, { key: KEY, url: OLD, spec: SPEC }))
+    expect(imageToPaint(KEY, NEW, { key: KEY, url: OLD, spec: SPEC }, PLAIN))
       .toEqual({ background: { kind: 'image', url: NEW }, tones: { status: 'pending' } });
   });
 });
@@ -119,6 +178,25 @@ describe('measureCard', () => {
 
   it('throws when a tone box is not laid out inside .carte', () => {
     expect(() => measureCard(card('elsewhere'))).toThrow(/tone box/);
+  });
+});
+
+describe('afterPlainCardPaint', () => {
+  it('keeps the boxes of a card without an image, reads nothing, asks no redraw', () => {
+    const { s, minuteurFn } = screen(card());
+    afterPlainCardPaint(s, KEY);
+    expect(s.measuredCard).toEqual({ key: KEY, url: null, spec: SPEC });
+    expect(tonesFor).not.toHaveBeenCalled();
+    expect(minuteurFn).not.toHaveBeenCalled();
+  });
+
+  it('a zero-size card forgets the measurement', () => {
+    const c = card();
+    lay(c, { w: 0, h: 0, parent: null });
+    const { s } = screen(c);
+    s.measuredCard = { key: KEY, url: null, spec: SPEC };
+    afterPlainCardPaint(s, KEY);
+    expect(s.measuredCard).toBeNull();
   });
 });
 

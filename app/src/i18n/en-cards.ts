@@ -13,7 +13,6 @@ const more = (count: number, shown: string): string =>
 export const enCards = {
   /** The button that hides a card on every tablet for two hours. */
   later: 'Later',
-  mediaPlaying: 'PLAYING',
   previous: 'Previous track',
   pause: 'Pause',
   play: 'Play',

@@ -11,7 +11,7 @@
  *  readable. A slot without its source stays empty. The picture is the sensor's `entity_picture`
  *  when it has one, through `imageToPaint`; otherwise a neutral colour. */
 import { html } from 'lit';
-import { imageToPaint } from '../boot/card-tones';
+import { imageToPaint, NEUTRAL } from '../boot/card-tones';
 import type { Frame } from '../boot/frame';
 import { currentMeal } from '../boot/recipe';
 import type { ScreenState } from '../boot/state';
@@ -55,8 +55,7 @@ export function frame(card: Card, f: Frame, s: ScreenState): CardFrame {
     title: meal.plat,
     middle: html`<div class="carte-ligne" data-tone-box>${clockTime(start)}</div>${missing}`,
     buttons: [shoppingButton(s), recipe, validate],
-    ...(meal.image ? imageToPaint(card.key, meal.image, s.measuredCard)
-      : { background: { kind: 'solid' as const, token: 'neutral' as const } }),
+    ...(meal.image ? imageToPaint(card.key, meal.image, s.measuredCard, NEUTRAL) : NEUTRAL),
     motion: { block: 'bloc:repas' },
   };
 }

@@ -4,6 +4,7 @@ import { render, html } from 'lit';
 import { stepVolume, volumeRow, PENDING_MS } from '../src/rendu/media-volume';
 import { holdRepeat } from '../src/hold-repeat';
 import { SEUIL_PX, DELAI_SECOURS_MS } from '../src/geste';
+import { OWN_GESTURE_ATTR } from '../src/stack/slide-bar';
 
 describe('stepVolume', () => {
   it('stepVolume clamps at both ends and snaps to 5 %', () => {
@@ -110,140 +111,270 @@ describe('holdRepeat', () => {
   });
 });
 
-describe('volumeRow: the optimistic level belongs to the render', () => {
+/** The volume bar under the finger: the track is 400 px wide, so 20 px of travel is one 5 % step. */
+const W = 400;
+const STEP = W / 20;
+const pe = (type: string, x: number, y = 100, id = 1): PointerEvent =>
+  new PointerEvent(type, { clientX: x, clientY: y, pointerId: id, bubbles: true });
+
+/** A tiny screen: `published` is what Home Assistant says, `repaint` re-renders like `dessiner`,
+ *  `clock.t` is the throttle's clock. */
+function mount(entity: string, published: number | undefined, parPas = false, width = W) {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const state = { published };
+  const clock = { t: 1_000_000 };
+  const act = vi.fn();
+  const repaint = (): void => {
+    render(html`${volumeRow({ entite: entity, niveau: state.published, parPas }, act, repaint,
+      () => clock.t)}`, host);
+  };
+  repaint();
+  const track = (): HTMLElement => {
+    const el = host.querySelector<HTMLElement>('.media-vol-piste')!;
+    el.getBoundingClientRect = () => ({ width } as DOMRect);
+    return el;
+  };
+  const shown = () => host.querySelector('.media-niveau-texte')?.textContent;
+  const niveau = () => host.querySelector<HTMLElement>('.media-volume')!.style.getPropertyValue('--niveau');
+  /** Down at x = 100, moves to each `100 + dx` (one clock step of `everyMs` apart), no release. */
+  const slide = (dxs: number[], everyMs = 200) => {
+    track().dispatchEvent(pe('pointerdown', 100));
+    for (const dx of dxs) { clock.t += everyMs; track().dispatchEvent(pe('pointermove', 100 + dx)); }
+  };
+  const release = (dx: number) => track().dispatchEvent(pe('pointerup', 100 + dx));
+  const sent = () => act.mock.calls.map((c) => [c[1], c[3]?.volume_level]);
+  return { host, state, clock, act, repaint, track, shown, niveau, slide, release, sent };
+}
+
+describe('volumeRow: a settable player, a thin bar the finger slides', () => {
   beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => { vi.advanceTimersByTime(PENDING_MS + DELAI_SECOURS_MS); vi.useRealTimers(); });
 
-  /** A tiny screen: `published` is what Home Assistant says, `repaint` re-renders like `dessiner`. */
-  function mount(entity: string, published: number) {
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const state = { published };
-    const act = vi.fn();
-    const repaint = () => render(html`${volumeRow(
-      { entite: entity, niveau: state.published, parPas: false }, act, repaint)}`, host);
-    repaint();
-    const shown = () => host.querySelector('.media-niveau-texte')!.textContent;
-    const plus = () => host.querySelector<HTMLElement>('[data-mvt="detail:volume-plus"]')!;
-    return { host, state, act, repaint, shown, plus };
-  }
+  it('shows a speaker, a track with its fill and thumb, and the level; the row owns its gesture', () => {
+    const m = mount('media_player.render', 0.17);
+    const row = m.host.querySelector<HTMLElement>('.media-volume')!;
+    expect(row.hasAttribute(OWN_GESTURE_ATTR)).toBe(true);
+    expect(row.getAttribute('data-mvt')).toBe('detail:volume');
+    expect(row.querySelector('.media-vol-icone svg')).not.toBeNull();
+    expect(row.querySelector('.media-vol-piste .media-vol-plein')).not.toBeNull();
+    expect(row.querySelector('.media-vol-piste .media-vol-pouce')).not.toBeNull();
+    expect(m.shown()).toBe('17\u00a0%');
+    expect(m.niveau()).toBe('0.17');
+    expect(row.querySelector('.media-pas')).toBeNull();
+  });
 
-  it('an echo of an intermediate value during a hold does not move the shown level back', () => {
-    const m = mount('media_player.echo', 0.4);
-    m.plus().dispatchEvent(new Event('pointerdown'));
-    vi.advanceTimersByTime(400 + 200);           // 0.45, then 0.5 (hold), 0.55
-    const lastSent = m.act.mock.lastCall![3].volume_level;
-    expect(lastSent).toBe(0.5);
-    m.state.published = 0.45;                    // HA echoes the first step, late
+  it('a quarter of the width from 0.17 shows 0.40 at once and sends it', () => {
+    const m = mount('media_player.quarter', 0.17);
+    m.slide([W / 4]);
+    expect(m.shown()).toBe('40\u00a0%');
+    expect(m.niveau()).toBe('0.4');
+    expect(m.sent()).toEqual([['volume_set', 0.4]]);
+    m.release(W / 4);
+    expect(m.sent()).toEqual([['volume_set', 0.4]]);   // the release adds nothing: 0.4 was sent
+  });
+
+  it('sends at most once per 150 ms while sliding, and the final value once on release', () => {
+    const m = mount('media_player.throttle', 0.2);
+    m.slide([STEP, 2 * STEP, 3 * STEP, 4 * STEP], 50);   // 0.25 at t, 0.3 at +50, 0.35 at +100, 0.4 at +150
+    expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.4]]);
+    m.clock.t += 10;
+    m.track().dispatchEvent(pe('pointermove', 100 + 5 * STEP));   // 0.45, 10 ms later: held back
+    expect(m.shown()).toBe('45\u00a0%');
+    expect(m.act).toHaveBeenCalledTimes(2);
+    m.release(5 * STEP);
+    expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.4], ['volume_set', 0.45]]);
+  });
+
+  it('a slide back to the start within the throttle still sends the start on release', () => {
+    const m = mount('media_player.back', 0.4);
+    m.slide([STEP, 0], 50);                      // 0.45 sent, 0.4 held back
+    m.release(0);
+    expect(m.sent()).toEqual([['volume_set', 0.45], ['volume_set', 0.4]]);
+  });
+
+  it('a tap, or a vertical slide, sends nothing and keeps the level', () => {
+    const m = mount('media_player.tap', 0.4);
+    m.track().dispatchEvent(pe('pointerdown', 100));
+    m.track().dispatchEvent(pe('pointerup', 102));
+    m.track().dispatchEvent(pe('pointerdown', 100, 100));
+    m.track().dispatchEvent(pe('pointermove', 100, 100 + SEUIL_PX * 3));
+    m.track().dispatchEvent(pe('pointerup', 100, 100 + SEUIL_PX * 3));
+    expect(m.act).not.toHaveBeenCalled();
+    expect(m.shown()).toBe('40\u00a0%');
+    m.state.published = 0.2;                     // changed elsewhere: shows at once
+    m.repaint();
+    expect(m.shown()).toBe('20\u00a0%');
+  });
+
+  it('off the grid, a vertical slide past the threshold sends nothing and keeps the level', () => {
+    const m = mount('media_player.off-grid-vertical', 0.17);
+    m.track().dispatchEvent(pe('pointerdown', 100, 100));
+    m.track().dispatchEvent(pe('pointermove', 101, 100 + SEUIL_PX * 3));
+    m.track().dispatchEvent(pe('pointerup', 101, 100 + SEUIL_PX * 3));
+    expect(m.act).not.toHaveBeenCalled();
+    expect(m.shown()).toBe('17\u00a0%');
+  });
+
+  it('off the grid, a horizontal drift past the threshold but under half a step sends nothing', () => {
+    // 600 px wide: half a step is 15 px, more than the threshold.
+    const m = mount('media_player.off-grid-drift', 0.17, false, 600);
+    m.slide([SEUIL_PX + 2]);
+    m.release(SEUIL_PX + 2);
+    expect(m.act).not.toHaveBeenCalled();
+    expect(m.shown()).toBe('17\u00a0%');
+  });
+
+  it('a finger that pauses inside the throttle gets its level sent when the window closes', () => {
+    const m = mount('media_player.trailing', 0.2);
+    m.slide([STEP, 2 * STEP], 50);               // 0.25 sent, 0.3 held back 50 ms later
+    expect(m.sent()).toEqual([['volume_set', 0.25]]);
+    m.clock.t += 100;
+    vi.advanceTimersByTime(100);                 // the window closes 150 ms after the first send
+    expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.3]]);
+    vi.advanceTimersByTime(1000);
+    m.release(2 * STEP);                         // 0.3 already sent: nothing more
+    expect(m.act).toHaveBeenCalledTimes(2);
+  });
+
+  it('a release inside the window cancels the trailing send: the release sends once', () => {
+    const m = mount('media_player.trailing-release', 0.2);
+    m.slide([STEP, 2 * STEP], 50);
+    m.release(2 * STEP);
+    vi.advanceTimersByTime(1000);
+    expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.3]]);
+  });
+
+  it('an echo of an intermediate value does not move the shown level back, nor lose the drag', () => {
+    const m = mount('media_player.echo', 0.2);
+    m.slide([STEP, 4 * STEP]);                   // 0.25 then 0.4, both sent
+    m.state.published = 0.25;                    // HA echoes the first, late
+    m.repaint();
+    expect(m.shown()).toBe('40\u00a0%');
+    m.clock.t += 200;
+    m.track().dispatchEvent(pe('pointermove', 100 + 6 * STEP));
+    expect(m.sent()[m.sent().length - 1]).toEqual(['volume_set', 0.5]);
+    m.release(6 * STEP);
+    m.state.published = 0.4;                     // the second echo, after the release
     m.repaint();
     expect(m.shown()).toBe('50\u00a0%');
-    vi.advanceTimersByTime(200);                 // the next step starts from 0.5, not 0.45
-    expect(m.act.mock.lastCall![3].volume_level).toBe(0.55);
-    m.plus().dispatchEvent(new Event('pointerup'));
-    vi.advanceTimersByTime(PENDING_MS);
   });
 
-  it('a rejected change falls back to the published level after the timeout', () => {
-    const m = mount('media_player.rejects', 0.4);
-    m.plus().dispatchEvent(new Event('pointerdown'));
-    m.plus().dispatchEvent(new Event('pointerup'));
-    expect(m.shown()).toBe('45\u00a0%');
-    m.repaint();                                 // HA republishes 0.4: the change was refused
-    expect(m.shown()).toBe('45\u00a0%');
-    vi.advanceTimersByTime(PENDING_MS);
+  it('a refused change falls back to the published level after PENDING_MS', () => {
+    const m = mount('media_player.refused', 0.17);
+    m.slide([W / 4]);
+    m.release(W / 4);
+    m.repaint();                                 // HA republishes 0.17: refused
     expect(m.shown()).toBe('40\u00a0%');
-    expect(m.host.querySelector<HTMLElement>('.media-volume')!.style.getPropertyValue('--niveau'))
-      .toBe('0.4');
-  });
-
-  const pe = (type: string, x: number, id = 1): PointerEvent =>
-    new PointerEvent(type, { clientX: x, clientY: 100, pointerId: id, bubbles: true });
-
-  it('a tap steps once, on release', () => {
-    const m = mount('media_player.tap', 0.4);
-    m.plus().dispatchEvent(pe('pointerdown', 100));
-    expect(m.act).not.toHaveBeenCalled();
-    m.plus().dispatchEvent(pe('pointerup', 101));
-    expect(m.act).toHaveBeenCalledTimes(1);
-    expect(m.act.mock.lastCall![3].volume_level).toBe(0.45);
     vi.advanceTimersByTime(PENDING_MS);
-  });
-
-  it('a swipe that starts on a stepper leaves the volume unchanged', () => {
-    const m = mount('media_player.swipe', 0.4);
-    m.plus().dispatchEvent(pe('pointerdown', 100));
-    m.plus().dispatchEvent(pe('pointermove', 100 - SEUIL_PX * 4));
-    vi.advanceTimersByTime(2000);                // long past the hold delay
-    m.plus().dispatchEvent(pe('pointerup', 100 - SEUIL_PX * 4));
-    expect(m.act).not.toHaveBeenCalled();
-    expect(m.shown()).toBe('40\u00a0%');
-  });
-
-  it('a hold that turns into a swipe stops repeating at the threshold', () => {
-    const m = mount('media_player.hold-swipe', 0.4);
-    m.plus().dispatchEvent(pe('pointerdown', 100));
-    vi.advanceTimersByTime(400 + 200);           // 0.45 at the delay, then 0.5
-    expect(m.act).toHaveBeenCalledTimes(2);
-    m.plus().dispatchEvent(pe('pointermove', 100 + SEUIL_PX * 2));
-    vi.advanceTimersByTime(2000);
-    m.plus().dispatchEvent(pe('pointerup', 100 + SEUIL_PX * 2));
-    expect(m.act).toHaveBeenCalledTimes(2);
-    vi.advanceTimersByTime(PENDING_MS);
-  });
-
-  it('a hold released after repeating adds no extra step', () => {
-    const m = mount('media_player.hold', 0.4);
-    m.plus().dispatchEvent(pe('pointerdown', 100));
-    vi.advanceTimersByTime(400);
-    m.plus().dispatchEvent(pe('pointerup', 100));
-    expect(m.act).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(PENDING_MS);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('a phantom release during a tap neither eats the step nor freezes the level', () => {
-    const m = mount('media_player.phantom-up', 0.4);
-    m.plus().dispatchEvent(pe('pointerdown', 100, 1));
-    m.plus().dispatchEvent(pe('pointerup', 102, 9));        // the WebView's phantom lets go
-    m.plus().dispatchEvent(pe('pointerup', 100, 1));        // the finger, before the hold delay
-    expect(m.act).toHaveBeenCalledTimes(1);
-    expect(m.shown()).toBe('45\u00a0%');
-    vi.advanceTimersByTime(PENDING_MS);                     // HA never reached 45 %
-    expect(m.shown()).toBe('40\u00a0%');
-  });
-
-  it('another finger lifted elsewhere on the page does not end the hold', () => {
-    const m = mount('media_player.foreign-up', 0.4);
-    m.plus().dispatchEvent(pe('pointerdown', 100, 1));
-    document.dispatchEvent(pe('pointerup', 10, 5));
-    vi.advanceTimersByTime(400 + 200);                      // still held: 0.45, then 0.5
-    expect(m.act).toHaveBeenCalledTimes(2);
-    m.plus().dispatchEvent(pe('pointerup', 100, 1));
-    vi.advanceTimersByTime(PENDING_MS);
-    expect(m.shown()).toBe('40\u00a0%');
-  });
-
-  it('a hold whose release never comes stops at the safety delay and lets HA show again', () => {
-    const m = mount('media_player.lost-up', 0.0);
-    m.plus().dispatchEvent(pe('pointerdown', 100, 1));
-    vi.advanceTimersByTime(DELAI_SECOURS_MS + 1000);
-    const steps = m.act.mock.calls.length;
-    vi.advanceTimersByTime(5000);
-    expect(m.act.mock.calls.length).toBe(steps);            // no repeat past the net
-    vi.advanceTimersByTime(PENDING_MS);
-    expect(m.shown()).toBe('0\u00a0%');
-    expect(m.plus().classList.contains('appuye')).toBe(false);
+    expect(m.shown()).toBe('17\u00a0%');
+    expect(m.niveau()).toBe('0.17');
   });
 
   it('once HA reaches the target, its later values show at once', () => {
-    const m = mount('media_player.reaches', 0.4);
-    m.plus().dispatchEvent(new Event('pointerdown'));
-    m.plus().dispatchEvent(new Event('pointerup'));
-    m.state.published = 0.45;
+    const m = mount('media_player.reaches', 0.2);
+    m.slide([4 * STEP]);
+    m.release(4 * STEP);
+    m.state.published = 0.4;
     m.repaint();
-    m.state.published = 0.2;                     // someone else turns it down
+    m.state.published = 0.1;                     // someone else turns it down
     m.repaint();
+    expect(m.shown()).toBe('10\u00a0%');
+  });
+
+  it('a second slide before HA answers starts from the level asked, not the stale one', () => {
+    const m = mount('media_player.again', 0.2);
+    m.slide([4 * STEP]);
+    m.release(4 * STEP);                         // 0.4 asked, HA still says 0.2
+    m.slide([STEP]);
+    expect(m.sent()[m.sent().length - 1]).toEqual(['volume_set', 0.45]);
+    m.release(STEP);
+  });
+
+  it('a release that never comes ends the slide at the safety delay; the level then falls back', () => {
+    const m = mount('media_player.lost-up', 0.2);
+    m.slide([STEP, 2 * STEP], 50);               // 0.25 sent, 0.3 held back
+    vi.advanceTimersByTime(DELAI_SECOURS_MS);
+    expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.3]]);
+    vi.advanceTimersByTime(PENDING_MS);
     expect(m.shown()).toBe('20\u00a0%');
   });
 });
 
+describe('volumeRow: a slide belongs to the player it started on', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.advanceTimersByTime(PENDING_MS + DELAI_SECOURS_MS); vi.useRealTimers(); });
+
+  it('a repaint onto another player mid-slide neither sends to it nor strands the first level', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const act = vi.fn();
+    const row = (entite: string, niveau: number) => render(html`${volumeRow(
+      { entite, niveau, parPas: false }, act, () => {}, () => 0)}`, host);
+    const track = () => {
+      const el = host.querySelector<HTMLElement>('.media-vol-piste')!;
+      el.getBoundingClientRect = () => ({ width: W } as DOMRect);
+      return el;
+    };
+    row('media_player.first', 0.2);
+    track().dispatchEvent(pe('pointerdown', 100));
+    track().dispatchEvent(pe('pointermove', 100 + 2 * STEP));     // 0.3 to the first player
+    row('media_player.second', 0.6);                              // the same track, another player
+    track().dispatchEvent(pe('pointermove', 100 + 4 * STEP));
+    track().dispatchEvent(pe('pointerup', 100 + 4 * STEP));
+    expect(act.mock.calls.map((c) => [c[2], c[3].volume_level])).toEqual([
+      ['media_player.first', 0.3], ['media_player.first', 0.4]]);
+    vi.advanceTimersByTime(PENDING_MS);
+    row('media_player.first', 0.2);                               // HA refused: 0.2 shows again
+    expect(host.querySelector('.media-niveau-texte')!.textContent).toBe('20\u00a0%');
+  });
+});
+
+describe('volumeRow: a step-only player never shows a level', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.advanceTimersByTime(DELAI_SECOURS_MS); vi.useRealTimers(); });
+
+  it('a speaker and a bare track: no fill, no thumb, no percentage', () => {
+    const m = mount('media_player.tv-render', undefined, true);
+    const row = m.host.querySelector<HTMLElement>('.media-volume')!;
+    expect(row.hasAttribute(OWN_GESTURE_ATTR)).toBe(true);
+    expect(row.querySelector('.media-vol-icone svg')).not.toBeNull();
+    expect(row.querySelector('.media-vol-piste')).not.toBeNull();
+    expect(row.querySelector('.media-vol-plein, .media-vol-pouce, .media-niveau-texte')).toBeNull();
+    expect(row.style.getPropertyValue('--niveau')).toBe('');
+  });
+
+  it('three twentieths of the width send three volume_up', () => {
+    const m = mount('media_player.tv-up', undefined, true);
+    m.slide([STEP, 2 * STEP, 3 * STEP]);
+    m.release(3 * STEP);
+    expect(m.sent()).toEqual(Array(3).fill(['volume_up', undefined]));
+    expect(m.act.mock.calls.every((c) => c[2] === 'media_player.tv-up' && c.length === 3)).toBe(true);
+  });
+
+  it('two twentieths back send two volume_down, even crossed in one move', () => {
+    const m = mount('media_player.tv-down', undefined, true);
+    m.slide([-2 * STEP]);
+    m.release(-2 * STEP);
+    expect(m.sent()).toEqual(Array(2).fill(['volume_down', undefined]));
+  });
+
+  it('a slide that turns back sends the way back', () => {
+    const m = mount('media_player.tv-back', undefined, true);
+    m.slide([3 * STEP, STEP]);
+    m.release(STEP);
+    expect(m.sent()).toEqual([...Array(3).fill(['volume_up', undefined]),
+      ...Array(2).fill(['volume_down', undefined])]);
+  });
+
+  it('a tap sends nothing, and the next slide counts from zero', () => {
+    const m = mount('media_player.tv-tap', undefined, true);
+    m.slide([STEP]);
+    m.release(STEP);
+    m.track().dispatchEvent(pe('pointerdown', 100));
+    m.track().dispatchEvent(pe('pointerup', 102));
+    m.slide([STEP]);
+    m.release(STEP);
+    expect(m.sent()).toEqual(Array(2).fill(['volume_up', undefined]));
+  });
+});

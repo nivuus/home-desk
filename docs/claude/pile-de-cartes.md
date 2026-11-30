@@ -151,8 +151,10 @@ before ordering. Button: `laterButton` (`cards/actions.ts`).
 - **One contact per card**: a second `pointerdown` (the WebView's phantom, or a second finger)
   is stopped in the capture phase during a gesture.
 - `cardPress`: `.appuye` on contact, **action on release** if the finger moved less than
-  `SEUIL_PX`; a swipe that starts on a button (volume steppers included) does not fire it. The
-  `hold` option repeats while held (`hold-repeat.ts`). Press state lives per element (`WeakMap`).
+  `SEUIL_PX`; a swipe that starts on a button does not fire it. The `hold` option repeats while
+  held (`hold-repeat.ts`). Press state lives per element (`WeakMap`).
+- A bar that owns its gesture (`data-own-gesture`: the media card's volume row) is never swiped:
+  the finger's travel moves its value relatively (`slideBar`, `stack/slide-bar.ts`).
 - **Dots** (`rendu/stack.ts`): one per card, the current one elongated, inside the card at the end
   of the label row, only when the stack holds more than one card (`data-cards` on `.pile`).
 

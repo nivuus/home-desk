@@ -1,26 +1,29 @@
 /** The media card: the only photographic element of the whole application (rule 2 of the
  *  coherence spec — one image on screen, never two, which is what makes it a focal point).
  *
- *  It renders in the shared card frame (`card-frame.ts`): header `EN COURS · <room>`, title (two
+ *  It renders in the shared card frame (`card-frame.ts`): header `<room> · <app>`, title (two
  *  lines at most), subtitle; in the middle zone an 8 px progress bar with elapsed and remaining
- *  times, then the volume row (`−`, level, `+`); the transport (previous, play/pause as the
- *  primary disc, next) in the frame's three button slots. A row without data is not rendered and
+ *  times (slid to seek when the player can: `rendu/media-progress.ts`), then the volume row (speaker, a bar the finger slides, level); the transport
+ *  (previous and next as ghost icons, play/pause as the one disc) in the frame's three button slots. A row without data is not rendered and
  *  a transport button the player cannot honour leaves its slot empty: the card keeps its size,
  *  it never shows an empty box or a dead button.
  *
  *  Colours (spec 2026-10-23, "Couleurs"): with a readable poster (`ToneState` ready), the poster
  *  covers the whole card untouched — no veil, no reduced opacity, no gradient — and the tones
- *  derived from it (`tones.ts`) colour the text, the discs and the bars. Pending, unreadable or
- *  no poster: theme colours, same layout, same solid discs. */
+ *  derived from it (`tones.ts`) colour the text, the discs and the bars. No poster but a known
+ *  app: the app's tint (`app-tints.ts`), a flat dark brand colour with tones from the same rules.
+ *  Pending, unreadable, or no poster and no known app: theme colours, same layout, same solid
+ *  discs (`mediaBackground`). */
 import { html, type TemplateResult } from 'lit';
 import type { SourceResolue } from '../media';
 import { sourceKey } from '../media-choice';
-import { ancrerProgression, fractionAncree, secondesAncrees, type Ancre } from '../progression';
 import type { ToneState } from './poster-sampler';
-import { renderCardFrame, type CardButton, type CardFrame } from './card-frame';
+import { renderCardFrame, type CardBackground, type CardButton, type CardFrame } from './card-frame';
+import { tintFor, tintTones } from '../app-tints';
+import { miniatureFor } from '../youtube-thumb';
 import { S } from '../cards/strings';
-import { writeTime } from './minuteur';
 import { volumeRow } from './media-volume';
+import { progressRow } from './media-progress';
 import { t } from '../i18n';
 
 /** Filled once by `wireScreen` (`boot/wiring.ts`), same mechanism as `brancherAppui`. */
@@ -29,42 +32,13 @@ let agir: (domaine: string, service: string, entite: string, donnees?: Record<st
 /** Pins a remote source (by `sourceKey`) so that pausing it from here keeps the card on screen
  *  (`pickSource`, `media-choice.ts`). */
 let epingler: (key: string) => void = () => {};
-/** Repaints the screen (`dessiner`): the volume row shows a pressed level through a render,
- *  never by writing outside lit (`rendu/media-volume.ts`). */
+/** Repaints the screen (`dessiner`): the volume and progress rows show a slid value through a
+ *  render, never by writing outside lit (`rendu/media-volume.ts`, `rendu/media-progress.ts`). */
 let repeindre: () => void = () => {};
 export function brancherMedia(fn: typeof agir, pin: (key: string) => void, repaint: () => void = () => {}) {
   agir = fn;
   epingler = pin;
   repeindre = repaint;
-}
-
-/** `m:ss`, or `h:mm:ss` from one hour on — whole seconds, rounded down like any player. */
-export function formatMediaTime(seconds: number): string {
-  const t = Math.max(0, Math.floor(seconds));
-  const h = Math.floor(t / 3600);
-  const m = Math.floor((t % 3600) / 60);
-  const s = String(t % 60).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
-}
-
-/** The remaining time carries a true minus sign (U+2212), as in the approved mockup. */
-const remaining = (a: Ancre, elapsed: number): string =>
-  `−${formatMediaTime(a.duree - Math.floor(elapsed))}`;
-
-/** The per-second tick (`tictacProgression`, `boot/timers.ts`): rewrites the elapsed and
- *  remaining times and, when `moveRail`, the bar — from the SAME anchor at the SAME instant, so
- *  the text and the bar never disagree. The one exception is `?mouvement=aucun` (`moveRail`
- *  false): the times keep moving and the bar waits for the next `dessiner()`. No `lit` render: the times are written into their
- *  existing text nodes (`writeTime`) and the bar through `--progression` on the progress row; the next `dessiner()`
- *  rewrites the exact values anyway. */
-export function writeProgress(card: HTMLElement, a: Ancre, horlogeMs: number, moveRail: boolean): void {
-  const elapsed = secondesAncrees(a, horlogeMs);
-  const e = card.querySelector<HTMLElement>('.media-ecoule');
-  const r = card.querySelector<HTMLElement>('.media-reste');
-  if (e) writeTime(e, formatMediaTime(elapsed));
-  if (r) writeTime(r, remaining(a, elapsed));
-  const rail = card.querySelector<HTMLElement>('.media-progression');
-  if (moveRail && rail) rail.style.setProperty('--progression', String(fractionAncree(a, horlogeMs)));
 }
 
 type Transport = 'precedent' | 'pause' | 'lecture' | 'suivant';
@@ -85,7 +59,8 @@ function transportButton(
     icon: name, label: transportLabel(name),
     ...(middle ? { mvt: 'detail:tr-middle', state: name } : { mvt: `detail:tr-${name}` }),
     act: () => { before?.(); agir('media_player', service, entity); },
-    ...(primary ? { primary: true as const } : {}),
+    // Play/pause is the one disc; previous and next are ghost icons on the poster.
+    ...(primary ? { primary: true as const } : { ghost: true as const }),
   };
 }
 
@@ -109,18 +84,28 @@ function transportButtons(s: SourceResolue, remote: boolean):
   ];
 }
 
-function progressRow(a: Ancre | null): TemplateResult | '' {
-  if (a === null) return '';
-  const elapsed = secondesAncrees(a, 0);
-  // `--progression` lives on the row: the bar reads it, and the one-second tick moves it there.
-  return html`<div class="media-progression" style="--progression:${fractionAncree(a, 0)}"
-    data-mvt="detail:media-progression">
-    <div class="media-barre"><div class="media-barre-plein"></div></div>
-    <div class="media-temps">
-      <span class="media-ecoule" data-tone-box>${formatMediaTime(elapsed)}</span>
-      <span class="media-reste" data-tone-box>${remaining(a, elapsed)}</span>
-    </div>
-  </div>`;
+/** The picture the card shows: the player's own poster, else the YouTube thumbnail once found
+ *  (`youtube-thumb.ts`) — asked only when the player gives none. Read by `mediaFrame` for the
+ *  background and by the stack card (`cards/media.ts`) for its tones, so both see one picture. */
+export function posterOf(s: SourceResolue): string | undefined {
+  return s.affiche ?? miniatureFor(s.app, s.titre, s.sousTitre);   // policy: allow-fr (legacy `SourceResolue` fields)
+}
+
+/** What the card is drawn on, from the poster and the app alone: the poster when there is one,
+ *  else the app's tint when the app is known, else the theme. */
+export function mediaBackground(poster: string | undefined, app: string | undefined): CardBackground {
+  if (poster !== undefined) return { kind: 'image', url: poster };
+  const color = tintFor(app);
+  return color !== undefined ? { kind: 'tint', color, tones: tintTones(color) } : { kind: 'theme' };
+}
+
+/** The room, then what plays there: the app, or the source's own name when there is no app or
+ *  when the title already IS the app (a player with no metadata, whose title fell back on its
+ *  `app_name`, `media.ts`): the app is never named twice. Text from Home Assistant, compared
+ *  exactly and never translated nor transformed (`dir="auto"` on the label). */
+function mediaLabel(s: SourceResolue): string {
+  const what = s.app !== undefined && s.app !== s.titre ? s.app : s.nom;
+  return s.piece ? `${s.piece}${t().separator}${what}` : what;
 }
 
 export function rendreCarteMedia(
@@ -140,20 +125,18 @@ export function mediaFrame(
   /** The source plays in another room (`pickSource`): pausing it pins it. */
   remote = false,
 ): CardFrame {
-  // Anchored at monotonic 0: the render takes both clocks at the same instant.
-  const ancre = ancrerProgression(s.progression, maintenantMs, 0);
   // The whole block is keyed `bloc:media`: a new track is a CONTENT CHANGE under the same key
   // (a mutation the engine crosses), never an exit plus an entry. `data-mvt-etat` carries the
   // title, folded back on `s.nom` for a player that publishes no metadata.
   return {
     key: `media:${sourceKey(s)}`,
     className: 'media',
-    label: s.piece ? `${S().mediaPlaying}${t().separator}${s.piece}` : S().mediaPlaying,
+    label: mediaLabel(s),
     title: s.titre,
     ...(s.sousTitre ? { subtitle: s.sousTitre } : {}),
-    middle: html`${progressRow(ancre)}${volumeRow(s.volume, agir, () => repeindre())}`,
+    middle: html`${progressRow(s.progression, maintenantMs, agir, () => repeindre())}${volumeRow(s.volume, agir, () => repeindre())}`,
     buttons: transportButtons(s, remote),
-    background: s.affiche !== undefined ? { kind: 'image', url: s.affiche } : { kind: 'theme' },
+    background: mediaBackground(posterOf(s), s.app),
     tones,
     motion: { block: 'bloc:media', state: s.titre || s.nom, subtitle: 'detail:media-sous' },
   };

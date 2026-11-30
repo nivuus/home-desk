@@ -8,7 +8,9 @@
  *  screenshot. The rules,
  *  per card (`mesurerCarte`, `jugerCarte`):
  *
- *  1. every text box: the WORST pixel under its content box, against the text colour, ≥ 5:1. The
+ *  1. every text box: the WORST pixel under its content box, against the text colour as painted
+ *     over that pixel (blended by the box's effective opacity), ≥ 5:1. An icon drawn without a
+ *     disc (the media card's previous and next) is a tone box too, measured by this rule. The
  *     text is made transparent first (`color: transparent`, which moves nothing): otherwise the
  *     glyphs themselves are sampled and every ratio reads 1:1. Worst pixel means the minimum
  *     ratio over every pixel, not over the two luminance extremes: a mid-grey text over a
@@ -77,6 +79,13 @@ function relever({ frameBottom, selector, textSelector }) {
   const c = card.getBoundingClientRect();
   const px = (v) => Number.parseFloat(v) || 0;
   const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== '');
+  // The effective opacity of an element: its own and every ancestor's (an `opacity` anywhere up
+  // the tree composites it with what is behind it).
+  const opacity = (el) => {
+    let o = 1;
+    for (let n = el; n !== null && n.nodeType === 1; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+    return o;
+  };
   const texts = [...card.querySelectorAll(textSelector)]
     .filter((el) => el.hasAttribute('data-tone-box') || (ownText(el) && !el.closest('.disque')));
   const boxes = texts.map((el) => {
@@ -85,20 +94,14 @@ function relever({ frameBottom, selector, textSelector }) {
     const s = getComputedStyle(el);
     return {
       cls: String(el.className), text: (el.textContent || '').trim().slice(0, 30),
-      colour: s.color, tone: el.hasAttribute('data-tone-box'),
+      colour: s.color, alpha: opacity(el), tone: el.hasAttribute('data-tone-box'),
       plate: !/rgba\(0, 0, 0, 0\)|transparent/.test(s.backgroundColor),
       x0: Math.ceil(r.left + px(s.paddingLeft)), y0: Math.ceil(r.top + px(s.paddingTop)),
       x1: Math.floor(r.right - px(s.paddingRight)), y1: Math.floor(r.bottom - px(s.paddingBottom)),
     };
   }).filter((b) => b.x1 > b.x0 && b.y1 > b.y0);
   // A disc is solid only if nothing lets the image through: its fill's alpha AND the effective
-  // opacity of the disc and every ancestor (an `opacity` anywhere up the tree composites the
-  // disc, icon included, with what is behind it — the fill's alpha alone never sees it).
-  const opacity = (el) => {
-    let o = 1;
-    for (let n = el; n !== null && n.nodeType === 1; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
-    return o;
-  };
+  // opacity of the disc and every ancestor (the fill's alpha alone never sees an `opacity`).
   const discs = [...card.querySelectorAll('.disque')].map((el) => {
     const s = getComputedStyle(el);
     return { cls: String(el.className).trim(), fill: s.backgroundColor, icon: s.color, opacity: opacity(el) };
@@ -179,13 +182,16 @@ async function pireParBoite({ b64, clip, boxes }) {
   const data = ctx.getImageData(0, 0, img.width, img.height).data;
   return boxes.map((b) => {
     const [r, g, bl] = (b.colour.match(/[\d.]+/g) ?? ['0', '0', '0']).map(Number);
-    const lt = lum(r, g, bl);
+    // A text under an opacity is painted over its background, not instead of it: its colour on
+    // each pixel is the blend, in sRGB as the compositor does it. Opaque, the blend is the colour.
+    const a = b.alpha;
     let worst = Infinity;
     let pixels = 0;
     for (let y = Math.max(b.y0, clip.y); y < Math.min(b.y1, clip.y + img.height); y++) {
       for (let x = Math.max(b.x0, clip.x); x < Math.min(b.x1, clip.x + img.width); x++) {
         const i = ((y - clip.y) * img.width + (x - clip.x)) * 4;
-        const k = ratio(lt, lum(data[i], data[i + 1], data[i + 2]));
+        const [pr, pg, pb] = [data[i], data[i + 1], data[i + 2]];
+        const k = ratio(lum(a * r + (1 - a) * pr, a * g + (1 - a) * pg, a * bl + (1 - a) * pb), lum(pr, pg, pb));
         if (k < worst) worst = k;
         pixels++;
       }

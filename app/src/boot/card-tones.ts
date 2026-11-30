@@ -15,28 +15,46 @@
  *  A NEW image on a card already showing one (a camera token rotated, a track changed its poster)
  *  keeps the old image and its tones while the new one is read, then swaps once: only a card's
  *  first appearance paints the theme card. The old image is that card's own, never another
- *  card's: the measurement is kept per card key. */
+ *  card's: the measurement is kept per card key.
+ *
+ *  An image that comes to a card already on screen WITHOUT one (the YouTube thumbnail found for
+ *  a card on its app tint) follows the same rule: the card keeps what it showed (`plain`, its
+ *  tint or solid background) while the image is read, then swaps once to the image with its
+ *  tones — never through the theme card in between. If that image then cannot be read (a
+ *  thumbnail answered 502), the card simply stays on `plain`. */
 import type { Box } from '../tones';
 import type { CardBackground } from '../rendu/card-frame';
 import { cacheKey, tonesFor, type CardSpec, type ToneState } from '../rendu/poster-sampler';
 import type { ScreenState } from './state';
 
-/** What the last paint measured: the card (its key), the image it showed, its size and boxes. */
-export type MeasuredCard = { key: string; url: string; spec: CardSpec };
+/** What the last paint measured: the card (its key), the image it showed (`null`: none, the card
+ *  was on its own tint or solid background), its size and boxes. */
+export type MeasuredCard = { key: string; url: string | null; spec: CardSpec };
+
+/** A card's background and, for an image, its tones. */
+export type Painted = { background: CardBackground; tones?: ToneState };
+
+/** The plain background of the cards whose image is optional (vacuum map, meal, printer). */
+export const NEUTRAL: Painted = { background: { kind: 'solid', token: 'neutral' } };
 
 const NO_IMAGE: ToneState = { status: 'pending' };
 
 /** What a card paints for its image `wanted`: the image layer and its tones. Pending (the theme
  *  card), without asking, until this card has been measured. Then `wanted` once its tones are
- *  ready; while they are still being read, the image the card already shows with its own tones;
- *  an image that cannot be read paints the theme card. */
+ *  ready; while they are still being read, what the card already shows: its previous image with
+ *  its own tones, or `plain` (what the card draws without an image) when it showed none. An
+ *  image that cannot be read paints `plain` too. */
 export function imageToPaint(
-  key: string, wanted: string, measured: MeasuredCard | null,
-): { background: CardBackground; tones: ToneState } {
+  key: string, wanted: string, measured: MeasuredCard | null, plain: Painted,
+): Painted {
   const paint = (url: string, tones: ToneState) => ({ background: { kind: 'image' as const, url }, tones });
   if (measured === null || measured.key !== key) return paint(wanted, NO_IMAGE);
   const next = tonesFor(wanted, measured.spec);
+  // An image that cannot be read is never drawn (`card-frame.ts`): the card shows what it draws
+  // without one, never the theme card — nor an earlier image that no longer belongs to it.
+  if (next.status === 'unreadable' || next.status === 'failed') return plain;
   if (next.status !== 'pending' || measured.url === wanted) return paint(wanted, next);
+  if (measured.url === null) return plain;
   const shown = tonesFor(measured.url, measured.spec);
   return shown.status === 'ready' ? paint(measured.url, shown) : paint(wanted, next);
 }
@@ -67,6 +85,18 @@ export function measureCard(card: HTMLElement): CardSpec | null {
   const boxes = Array.from(card.querySelectorAll<HTMLElement>('[data-tone-box]'))
     .map((el) => boxIn(el, card));
   return { w, h, boxes };
+}
+
+/** Called right after a paint that put the card `key` on screen WITHOUT an image: its boxes are
+ *  kept, so an image that comes later is read against them while the card keeps its background
+ *  (`imageToPaint`). Nothing is read here and no repaint is asked.
+ *  Plain cards are measured too since 2026-11-30, so every card on screen now goes through
+ *  `measureCard`: a tone box laid out outside `.carte` (`display: none` included — it has no
+ *  offset parent) throws there, on any card, not only on an image card. */
+export function afterPlainCardPaint(s: ScreenState, key: string): void {
+  const card = s.racine.querySelector<HTMLElement>('.carte');
+  const spec = card === null ? null : measureCard(card);
+  s.measuredCard = spec === null ? null : { key, url: null, spec };
 }
 
 /** Called right after a paint that put the image card `key` on screen with the image `url`,

@@ -83,7 +83,19 @@ INTERDITS_COMPOSANT = INTERDITS + ("home-manager", "/opt/nivuus")
 # "192.168.0.159"` est vrai) et JAMAIS ".218". Mesure et corrige au plan 3c.
 MOTIFS_COMPOSANT = (re.compile(r"192\.168\.\d{1,3}\.\d{1,3}"),)
 
-for rel in suivis("custom_components/home_desk"):
+# Every component the hook deploys into the configuration gets the same scan.
+# An untracked tree would be scanned zero times and pass: its tracking is
+# checked first, since `git archive HEAD` would not carry it either.
+COMPOSANTS = ("custom_components/home_desk", "custom_components/youtube_miniature")
+composant_fichiers = []
+for composant in COMPOSANTS:
+    suivis_composant = suivis(composant)
+    if not suivis_composant:
+        failures.append(f"{composant}/ is not tracked by git: "
+                        "git archive HEAD would not carry it")
+    composant_fichiers.extend(suivis_composant)
+
+for rel in composant_fichiers:
     chemin = REPO / rel
     # Releve en relecture finale de branche : ".yaml" manquait ici --
     # services.yaml (tache 9) echappait entierement a cette garde, seul

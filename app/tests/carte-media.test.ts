@@ -3,21 +3,24 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { render } from 'lit';
-import { rendreCarteMedia, brancherMedia, writeProgress, formatMediaTime } from '../src/rendu/media';
+import { rendreCarteMedia, brancherMedia, mediaFrame, mediaBackground } from '../src/rendu/media';
+import { tintFor, tintTones } from '../src/app-tints';
+import { writeProgress, formatMediaTime, GLISSE_ATTR } from '../src/rendu/media-progress';
+import { OWN_GESTURE_ATTR } from '../src/stack/slide-bar';
 import { urlSure } from '../src/rendu/card-frame';
 import { sourceKey } from '../src/media-choice';
 import type { SourceResolue } from '../src/media';
 import type { ToneState } from '../src/rendu/poster-sampler';
 import type { CardTones } from '../src/tones';
 import { PENDING_MS } from '../src/rendu/media-volume';
-import { POSTER_BLEED_PX, posterFilter } from '../src/poster-filter';
+import { POSTER_BLEED_PX, POSTER_BLUR_PX, posterFilter } from '../src/poster-filter';
 
 const BASE: SourceResolue = {
   nom: 'Télévision', piece: 'Chambre', joue: true, active: true, allumee: true,
   titre: 'Les trois Mousquetaires', sousTitre: 'Ash vs Evil Dead',
   affiche: '/api/vignette?url=abc',
   // Without `majLe`, no catch-up: the card sits exactly on the raw position.
-  progression: { position: 300, duree: 1200, avance: true },
+  progression: { position: 300, duree: 1200, avance: true, entite: 'media_player.plex', canSeek: false },
   transport: { entite: 'media_player.tv', peutPause: true, peutLecture: true, peutPrecedent: true,
                peutSuivant: true, enLecture: true },
   volume: { entite: 'media_player.philips', niveau: 0.4, parPas: false },
@@ -39,12 +42,23 @@ function rendre(s: SourceResolue, tones: ToneState = READY, remote = false, main
 }
 
 describe('media card — layout', () => {
-  it('label names the room of a remote source', () => {
-    expect(rendre(BASE).querySelector('.etiquette')!.textContent).toBe('EN COURS · Chambre');
+  const label = (s: SourceResolue) => rendre(s).querySelector('.etiquette')!.textContent;
+
+  it('label names the room and the app that plays', () => {
+    expect(label({ ...BASE, app: 'YouTube' })).toBe('Chambre · YouTube');
   });
 
-  it('label is EN COURS alone without a room', () => {
-    expect(rendre({ ...BASE, piece: undefined }).querySelector('.etiquette')!.textContent).toBe('EN COURS');
+  it('label falls back on the source name without an app', () => {
+    expect(label(BASE)).toBe('Chambre · Télévision');
+  });
+
+  it('label is the app (or the source) alone without a room', () => {
+    expect(label({ ...BASE, piece: undefined, app: 'YouTube' })).toBe('YouTube');
+    expect(label({ ...BASE, piece: undefined })).toBe('Télévision');
+  });
+
+  it('label text passes through untouched, whatever its script', () => {
+    expect(label({ ...BASE, piece: '夜のリビング', app: 'YouTube' })).toBe('夜のリビング · YouTube');
   });
 
   it('keeps the two-line clamp on the title', () => {
@@ -97,6 +111,25 @@ describe('media card — layout', () => {
     expect(boutons.map((b) => b.classList.contains('primaire'))).toEqual([false, true, false]);
   });
 
+  it('play/pause is the only disc: previous and next are ghost icons on the poster', () => {
+    const c = rendre(BASE);
+    expect(Array.from(c.querySelectorAll('.disque')).map((d) => d.getAttribute('data-mvt')))
+      .toEqual(['detail:tr-middle']);
+    expect(c.querySelector('.disque')!.classList.contains('primaire')).toBe(true);
+    const ghosts = Array.from(c.querySelectorAll('.actions > .fantome'));
+    expect(ghosts.map((g) => g.getAttribute('data-mvt'))).toEqual(['detail:tr-precedent', 'detail:tr-suivant']);
+    // The icon sits on the poster: it is a tone box, so the tones are computed for it too.
+    for (const g of ghosts) expect(g.querySelector('[data-tone-box] svg')).not.toBeNull();
+  });
+
+  it('the stylesheet draws the ghost buttons without any background', () => {
+    const css = readFileSync(join(process.cwd(), 'src/styles/media.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    const regle = /\.carte\.media \.fantome\s*\{([^}]*)\}/.exec(css);
+    expect(regle).not.toBeNull();
+    expect(regle![1]).toMatch(/background:\s*none/);
+  });
+
   it('no dead button: no play when the player cannot play', () => {
     const c = rendre({ ...BASE, transport: { ...BASE.transport!, enLecture: false, peutLecture: false } });
     expect(transport(c).length).toBe(2);
@@ -114,24 +147,24 @@ describe('media card — layout', () => {
     expect(c.querySelector('.media-volume')).toBeNull();
   });
 
-  it('step-only volume shows no level', () => {
+  it('step-only volume shows no level: a bare track', () => {
     const c = rendre({ ...BASE, volume: { entite: 'media_player.tv', parPas: true } });
-    expect(c.querySelector('.media-niveau')).toBeNull();
-    expect(c.querySelector('.media-jauge')).toBeNull();
-    expect(Array.from(c.querySelectorAll('.media-pas')).map((p) => p.getAttribute('data-mvt')))
-      .toEqual(['detail:volume-moins', 'detail:volume-plus']);
+    expect(c.querySelector('.media-vol-piste')).not.toBeNull();
+    expect(c.querySelector('.media-niveau-texte, .media-vol-plein, .media-vol-pouce')).toBeNull();
   });
 
-  it('a known level is written large over its gauge', () => {
+  it('a known level fills the bar and is written beside it', () => {
     const c = rendre(BASE);
-    expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('40 %');
+    expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('40\u00a0%');
+    expect(c.querySelector('.media-vol-piste .media-vol-pouce')).not.toBeNull();
     expect(c.querySelector<HTMLElement>('.media-volume')!.style.getPropertyValue('--niveau')).toBe('0.4');
   });
 
   it('every text carries a tone box', () => {
     const boites = Array.from(rendre(BASE).querySelectorAll('[data-tone-box]'))
       .map((e) => e.className.split(' ')[0]);
-    expect(boites).toEqual(['etiquette', 'titre', 'sous-titre', 'media-ecoule', 'media-reste', 'media-niveau-texte']);
+    expect(boites).toEqual(['etiquette', 'titre', 'sous-titre', 'media-ecoule', 'media-reste', 'media-vol-icone', 'media-niveau-texte',
+      'fantome-icone', 'fantome-icone']);
   });
 
   it('no text box has a plate any more (refused on 2026-10-28)', () => {
@@ -232,7 +265,7 @@ describe('media card — progress', () => {
   });
 
   it('the first paint already catches up with the time since HA read the position', () => {
-    const c = rendre({ ...BASE, progression: { position: 300, duree: 1200, majLe: 1_000_000, avance: true } },
+    const c = rendre({ ...BASE, progression: { ...BASE.progression!, position: 300, duree: 1200, majLe: 1_000_000, avance: true } },
       READY, false, 1_000_000 + 300_000);
     expect(rail(c).style.getPropertyValue('--progression')).toBe('0.5');
     expect(c.querySelector('.media-ecoule')!.textContent).toBe('10:00');
@@ -246,7 +279,7 @@ describe('media card — progress', () => {
     expect(c.querySelector('.media-ecoule')!.textContent).toBe('6:01');
     expect(c.querySelector('.media-reste')!.textContent).toBe('−13:59');
     // lit still owns the text node: the next render (new position from HA) rewrites it.
-    render(rendreCarteMedia({ ...BASE, progression: { position: 400, duree: 1200, avance: true } },
+    render(rendreCarteMedia({ ...BASE, progression: { ...BASE.progression!, position: 400, duree: 1200, avance: true } },
       0, READY), hote);
     expect(c.querySelector('.media-ecoule')!.textContent).toBe('6:40');
   });
@@ -261,6 +294,8 @@ describe('media card — progress', () => {
 
 /** Card buttons act on release (`cardPress`, `stack/swipe.ts`). */
 const tap = (b: Element) => { b.dispatchEvent(new Event('pointerdown')); b.dispatchEvent(new Event('pointerup')); };
+/** A finger on a bar (`slideBar`, `stack/slide-bar.ts`): only its horizontal travel counts. */
+const slide = (type: string, x: number) => new PointerEvent(type, { clientX: x, clientY: 50, pointerId: 1, bubbles: true });
 
 describe('media card — actions', () => {
   it('pause on a remote source pins it', () => {
@@ -281,31 +316,111 @@ describe('media card — actions', () => {
     expect(pin).not.toHaveBeenCalled();
   });
 
-  it('+ sets the volume 5 % higher and shows it at once', () => {
+  it('sliding the volume bar sets the level and shows it at once', () => {
     vi.useFakeTimers();
     const act = vi.fn();
     brancherMedia(act, vi.fn(), () => rendre(BASE));
     const c = rendre(BASE);
-    const plus = c.querySelector('[data-mvt="detail:volume-plus"]')!;
-    tap(plus);
+    const piste = c.querySelector<HTMLElement>('.media-vol-piste')!;
+    piste.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    piste.dispatchEvent(slide('pointerdown', 100));
+    piste.dispatchEvent(slide('pointermove', 120));   // 1/20 of the width: one 5 % step
     expect(act).toHaveBeenCalledWith('media_player', 'volume_set', 'media_player.philips',
       { volume_level: 0.45 });
-    expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('45 %');
+    expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('45\u00a0%');
     expect(c.querySelector<HTMLElement>('.media-volume')!.style.getPropertyValue('--niveau')).toBe('0.45');
-    // A second press steps from the optimistic level, not from the stale HA one.
-    tap(plus);
-    expect(act).toHaveBeenLastCalledWith('media_player', 'volume_set', 'media_player.philips',
-      { volume_level: 0.5 });
+    piste.dispatchEvent(slide('pointerup', 120));
+    expect(act).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(PENDING_MS);   // let the optimistic level expire for the other tests
     vi.useRealTimers();
   });
 
-  it('step-only volume calls volume_up / volume_down', () => {
+  it('step-only volume: sliding the bar calls volume_up / volume_down', () => {
     const act = vi.fn();
     brancherMedia(act, vi.fn());
     const c = rendre({ ...BASE, volume: { entite: 'media_player.tv', parPas: true } });
-    tap(c.querySelector('[data-mvt="detail:volume-moins"]')!);
-    expect(act).toHaveBeenCalledWith('media_player', 'volume_down', 'media_player.tv');
+    const piste = c.querySelector<HTMLElement>('.media-vol-piste')!;
+    piste.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    piste.dispatchEvent(slide('pointerdown', 100));
+    piste.dispatchEvent(slide('pointermove', 80));
+    piste.dispatchEvent(slide('pointerup', 80));
+    expect(act.mock.calls).toEqual([['media_player', 'volume_down', 'media_player.tv']]);
+  });
+});
+
+/** A seekable track of 245 s, paused at 61 s: no clock moves the start under the test. */
+const SEEKABLE: SourceResolue = { ...BASE, progression: {
+  position: 61, duree: 245, avance: false, entite: 'media_player.plex', canSeek: true } };
+
+describe('media card — seeking', () => {
+  const piste = (c: HTMLElement) => c.querySelector<HTMLElement>('.media-seek-piste');
+  const times = (c: HTMLElement) =>
+    [c.querySelector('.media-ecoule')!.textContent, c.querySelector('.media-reste')!.textContent];
+
+  it('a seekable progress row owns its gesture and draws a thumb', () => {
+    const c = rendre(SEEKABLE);
+    expect(c.querySelector('.media-progression')!.hasAttribute(OWN_GESTURE_ATTR)).toBe(true);
+    expect(piste(c)!.querySelector('.media-seek-pouce')).not.toBeNull();
+  });
+
+  it('without canSeek: no thumb, no own gesture', () => {
+    const c = rendre(BASE);
+    expect(c.querySelector('.media-progression')!.hasAttribute(OWN_GESTURE_ATTR)).toBe(false);
+    expect(piste(c)).toBeNull();
+    expect(c.querySelector('.media-seek-pouce')).toBeNull();
+  });
+
+  it('sliding half the width shows the target while dragging and seeks once on release', () => {
+    vi.useFakeTimers();
+    const act = vi.fn();
+    brancherMedia(act, vi.fn(), () => rendre(SEEKABLE));
+    const c = rendre(SEEKABLE);
+    piste(c)!.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    piste(c)!.dispatchEvent(slide('pointerdown', 100));
+    piste(c)!.dispatchEvent(slide('pointermove', 300));   // +1/2 of 245 s from 61 s
+    vi.advanceTimersByTime(16);                           // the drag repaints on the next frame
+    // 183 s, not the brief's `3:23`: 61 + 122.5 snaps to whole seconds.
+    expect(times(c)).toEqual(['3:03', '−1:02']);
+    expect(c.querySelector('.media-progression')!.hasAttribute(GLISSE_ATTR)).toBe(true);
+    expect(act).not.toHaveBeenCalled();
+    piste(c)!.dispatchEvent(slide('pointerup', 300));
+    expect(act.mock.calls).toEqual([['media_player', 'media_seek', 'media_player.plex', { seek_position: 183 }]]);
+    vi.advanceTimersByTime(PENDING_MS);   // let the pending target expire for the other tests
+    vi.useRealTimers();
+  });
+
+  it('a tap or a vertical drift seeks nothing', () => {
+    const act = vi.fn();
+    brancherMedia(act, vi.fn(), () => rendre(SEEKABLE));
+    const c = rendre(SEEKABLE);
+    piste(c)!.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    tap(piste(c)!);
+    piste(c)!.dispatchEvent(slide('pointerdown', 100));
+    piste(c)!.dispatchEvent(new PointerEvent('pointermove', { clientX: 100, clientY: 140, pointerId: 1 }));
+    piste(c)!.dispatchEvent(new PointerEvent('pointerup', { clientX: 100, clientY: 140, pointerId: 1 }));
+    expect(act).not.toHaveBeenCalled();
+    expect(times(c)).toEqual(['1:01', '−3:04']);
+  });
+
+  it('the per-second tick does not overwrite the target while dragging', () => {
+    vi.useFakeTimers();
+    brancherMedia(vi.fn(), vi.fn(), () => rendre(SEEKABLE));
+    const c = rendre(SEEKABLE);
+    piste(c)!.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    piste(c)!.dispatchEvent(slide('pointerdown', 100));
+    piste(c)!.dispatchEvent(slide('pointermove', 300));
+    vi.advanceTimersByTime(16);
+    const tick = () => writeProgress(c, { secondes: 61, duree: 245, avance: true, ancreMs: 0 }, 5_000, true);
+    tick();
+    expect(times(c)).toEqual(['3:03', '−1:02']);
+    expect(c.querySelector<HTMLElement>('.media-progression')!.style.getPropertyValue('--progression'))
+      .toBe(String(183 / 245));
+    // Released, the target stays until Home Assistant reaches it: the tick still keeps off.
+    piste(c)!.dispatchEvent(slide('pointerup', 300));
+    tick();
+    expect(times(c)).toEqual(['3:03', '−1:02']);
+    vi.advanceTimersByTime(PENDING_MS);
+    vi.useRealTimers();
   });
 });
 
@@ -332,5 +447,38 @@ describe('urlSure (poster hardening)', () => {
     expect(couche.style.opacity).toBe('');
     expect(proprietes("/x.png');opacity:0;--y:('"), `declarations: ${couche.getAttribute('style')}`)
       .toEqual(proprietes('/x.png'));
+  });
+});
+
+describe('media card — background: the poster, else the app\'s tint, else the theme', () => {
+  const NONE = { ...BASE, affiche: undefined };
+  it('is a function of the poster and the app alone', () => {
+    expect(mediaBackground('/p.png', 'YouTube')).toEqual({ kind: 'image', url: '/p.png' });
+    expect(mediaBackground(undefined, 'YouTube'))
+      .toEqual({ kind: 'tint', color: tintFor('youtube'), tones: tintTones(tintFor('youtube')!) });
+    expect(mediaBackground(undefined, 'Kodi')).toEqual({ kind: 'theme' });
+    expect(mediaBackground(undefined, undefined)).toEqual({ kind: 'theme' });
+  });
+  it('a pictureless YouTube card is painted with its tint and tones, no image layer, no filter', () => {
+    expect(mediaFrame({ ...NONE, app: 'YouTube' }, 0, PENDING).background.kind).toBe('tint');
+    expect(mediaFrame({ ...NONE, app: 'Kodi' }, 0, PENDING).background.kind).toBe('theme');
+    const c = rendre({ ...NONE, app: 'YouTube' }, PENDING);
+    const t = tintTones(tintFor('youtube')!);
+    expect(c.getAttribute('style')).toContain(`background-color:${tintFor('youtube')}`);
+    expect(c.style.getPropertyValue('--mc-text')).toBe(t.text);
+    expect(c.style.getPropertyValue('--mc-primary')).toBe(t.primary);
+    expect(c.querySelector('.carte-image')).toBeNull();
+    expect(c.getAttribute('style')).not.toMatch(/filter/);
+    expect(c.classList.contains('avec-teinte')).toBe(true);
+    expect(rendre({ ...NONE, app: 'Kodi' }, PENDING).getAttribute('style') ?? '').toBe('');
+  });
+  it('the motion identity changes with the tint, as it does with a poster', () => {
+    const etat = (s: SourceResolue) => rendre(s, PENDING).getAttribute('data-mvt-etat');
+    expect(etat({ ...NONE, app: 'YouTube' })).not.toBe(etat({ ...NONE, app: 'Kodi' }));
+    expect(etat({ ...NONE, app: 'YouTube' })).not.toBe(etat({ ...NONE, app: 'Netflix' }));
+  });
+  it('the poster is blurred 12 px and overhangs by three of them', () => {
+    expect(POSTER_BLUR_PX).toBe(12);
+    expect(POSTER_BLEED_PX).toBe(36);
   });
 });

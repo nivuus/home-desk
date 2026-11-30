@@ -8,7 +8,6 @@ const more = (count: number, shown: string): string =>
 
 export const frCards: CardMessages = {
   later: 'Plus tard',
-  mediaPlaying: 'EN COURS',
   previous: 'Piste précédente',
   pause: 'Pause',
   play: 'Lecture',

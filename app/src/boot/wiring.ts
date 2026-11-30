@@ -8,6 +8,8 @@ import { brancherAppui, brancherGeste } from '../rendu/tile';
 import { brancherAppuiMaison, brancherGesteMaison } from '../rendu/maison';
 import { brancherCochageTaches } from '../rendu/taches';
 import { brancherMedia } from '../rendu/media';
+import { brancherMiniature } from '../youtube-thumb';
+import { hideClampedInk } from '../rendu/clamp-ink';
 import { onTonesReady } from '../rendu/poster-sampler';
 import { wireCardActions } from '../cards/actions';
 import { ENTITE_ENTRETIEN } from '../rendu/defaut';
@@ -155,7 +157,12 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
   // Pausing a remote source from here pins it (`media-choice.ts`); `settlePin` drops the pin on
   // the next frame if it does not apply. The poster tones arrive asynchronously: repaint then.
   brancherMedia(agir, (key) => { s.pinnedMedia = { key, paused: false }; }, s.dessiner);
+  // A YouTube video without a picture asks the integration for its thumbnail; a found one
+  // repaints, and its tones then arrive through `onTonesReady` like a poster's.
+  brancherMiniature(s.cx, s.dessiner);
   onTonesReady(s.dessiner);
+  // A font that finishes loading moves the line breaks: the clamped ink is placed again.
+  document.fonts?.addEventListener('loadingdone', () => hideClampedInk(s.racine, true));
   wireCardActions(agir);
   brancherMinuteurs(s, agir);
   brancherClim(s, agir);
