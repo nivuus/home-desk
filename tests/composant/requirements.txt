@@ -5,4 +5,4 @@
 # n'a pas. Version etablie le 2026-09-12 par l'API JSON de PyPI (requires_dist
 # de chaque version, jusqu'a trouver celle qui epingle homeassistant==2026.9.1)
 # — cf. rapport de la tache 3.
-pytest-homeassistant-custom-component==0.13.364
+pytest-homeassistant-custom-component==0.13.375
