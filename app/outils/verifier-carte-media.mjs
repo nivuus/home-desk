@@ -71,8 +71,9 @@ window.__poser = async (poster, { withoutDim = false, script = 'latin', top = 0,
   const etat = new Etat();
   etat.appliquer({ entity_id: P, state: 'playing', attributes: {
     media_title: t.title, media_artist: t.artist, entity_picture: poster,
-    media_position: 61, media_duration: 245, volume_level: 0.5,
-    supported_features: CAP.PAUSE | CAP.PLAY | CAP.PRECEDENT | CAP.SUIVANT | CAP.VOLUME_SET } });
+    // At 0:00 the seek thumb sits right over the elapsed time: the worst case for its tone box.
+    media_position: 0, media_duration: 245, volume_level: 0.5,
+    supported_features: CAP.PAUSE | CAP.SEEK | CAP.PLAY | CAP.PRECEDENT | CAP.SUIVANT | CAP.VOLUME_SET } });
   const s = resoudreSource(etat, { ...DECL, piece: t.piece });
   const override = document.createElement('style');
   override.textContent = css;

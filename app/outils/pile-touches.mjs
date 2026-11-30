@@ -46,6 +46,9 @@ const PAUSE = '.actions .bouton.primaire';
 const NEXT = '.actions .bouton >> nth=2';
 /** The media card's volume bar: a contact on it is its own (`OWN_GESTURE_ATTR`), never a swipe. */
 const VOLUME = '.media-vol-piste';
+/** The elapsed time under the seek bar: it reaches the page only through the seek track's
+ *  overhang (`.media-seek-piste`, `styles/media.css`), the part that makes its target 44 px. */
+const ELAPSED = '.media-ecoule';
 const CAMERA = '.actions .bouton[aria-label="Caméra"]';
 /** Past the camera's hold delay (`CAMERA_HOLD`, 300 ms), with room for a slow CI. */
 const HOLD_MS = 700;
@@ -131,6 +134,13 @@ export const SCENARIOS = [
       && swipes(log).length === 0 },
   { what: `a tap on the volume bar that slides ${TAP_SLIDE_PX} px changes nothing`,
     run: tapOn(VOLUME), contacts: 1,
+    expected: (log) => acts(log).length === 0 && swipes(log).length === 0 },
+  { what: 'a slide that starts on the elapsed time seeks once on release and never swipes the card',
+    run: swipeFrom(ELAPSED), contacts: 1,
+    expected: (log) => acts(log).length === 1 && acts(log)[0] === 'media_player.media_seek'
+      && swipes(log).length === 0 },
+  { what: `a tap on the elapsed time that slides ${TAP_SLIDE_PX} px seeks nothing`,
+    run: tapOn(ELAPSED), contacts: 1,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 0 },
   { what: 'holding the printer\'s camera button shows the camera over the 264 px card; lifting hides it',
     card: ['imprimante', 'camera'], run: holdCamera, contacts: 1,

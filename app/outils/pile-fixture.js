@@ -90,7 +90,7 @@ function fixture(script, variant) {
   const player = (id, title, poster) => ev(id, late ? 'paused' : 'playing', {
     media_title: title, media_artist: t.artist, entity_picture: `/affiche-${poster}.png`,
     media_position: 61, media_duration: 245, volume_level: 0.5,
-    supported_features: CAP.PAUSE | CAP.PLAY | CAP.PRECEDENT | CAP.SUIVANT | CAP.VOLUME_SET,
+    supported_features: CAP.PAUSE | CAP.SEEK | CAP.PLAY | CAP.PRECEDENT | CAP.SUIVANT | CAP.VOLUME_SET,
   });
   player(MUSIC, t.title, posters[0]);
   player(TV, t.film, posters[1]);

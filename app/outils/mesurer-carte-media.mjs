@@ -71,7 +71,7 @@ window.__poser = (cle, parPas, bandeau, texte) => {
   const piece = ECRANS[cle];
   const etat = new Etat();
   const ev = (id, state, attributes = {}) => etat.appliquer({ entity_id: id, state, attributes });
-  const transport = CAP.PAUSE | CAP.PLAY | CAP.PRECEDENT | CAP.SUIVANT;
+  const transport = CAP.PAUSE | CAP.SEEK | CAP.PLAY | CAP.PRECEDENT | CAP.SUIVANT;
   ev(LECTEUR, 'playing', {
     media_title: t.titre, media_artist: t.artiste,
     media_position: 61, media_duration: 245,

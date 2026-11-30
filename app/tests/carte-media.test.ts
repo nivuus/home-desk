@@ -3,7 +3,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { render } from 'lit';
-import { rendreCarteMedia, brancherMedia, writeProgress, formatMediaTime } from '../src/rendu/media';
+import { rendreCarteMedia, brancherMedia } from '../src/rendu/media';
+import { writeProgress, formatMediaTime, GLISSE_ATTR } from '../src/rendu/media-progress';
+import { OWN_GESTURE_ATTR } from '../src/stack/slide-bar';
 import { urlSure } from '../src/rendu/card-frame';
 import { sourceKey } from '../src/media-choice';
 import type { SourceResolue } from '../src/media';
@@ -17,7 +19,7 @@ const BASE: SourceResolue = {
   titre: 'Les trois Mousquetaires', sousTitre: 'Ash vs Evil Dead',
   affiche: '/api/vignette?url=abc',
   // Without `majLe`, no catch-up: the card sits exactly on the raw position.
-  progression: { position: 300, duree: 1200, avance: true },
+  progression: { position: 300, duree: 1200, avance: true, entite: 'media_player.plex', peutChercher: false },
   transport: { entite: 'media_player.tv', peutPause: true, peutLecture: true, peutPrecedent: true,
                peutSuivant: true, enLecture: true },
   volume: { entite: 'media_player.philips', niveau: 0.4, parPas: false },
@@ -231,7 +233,7 @@ describe('media card — progress', () => {
   });
 
   it('the first paint already catches up with the time since HA read the position', () => {
-    const c = rendre({ ...BASE, progression: { position: 300, duree: 1200, majLe: 1_000_000, avance: true } },
+    const c = rendre({ ...BASE, progression: { ...BASE.progression!, position: 300, duree: 1200, majLe: 1_000_000, avance: true } },
       READY, false, 1_000_000 + 300_000);
     expect(rail(c).style.getPropertyValue('--progression')).toBe('0.5');
     expect(c.querySelector('.media-ecoule')!.textContent).toBe('10:00');
@@ -245,7 +247,7 @@ describe('media card — progress', () => {
     expect(c.querySelector('.media-ecoule')!.textContent).toBe('6:01');
     expect(c.querySelector('.media-reste')!.textContent).toBe('−13:59');
     // lit still owns the text node: the next render (new position from HA) rewrites it.
-    render(rendreCarteMedia({ ...BASE, progression: { position: 400, duree: 1200, avance: true } },
+    render(rendreCarteMedia({ ...BASE, progression: { ...BASE.progression!, position: 400, duree: 1200, avance: true } },
       0, READY), hote);
     expect(c.querySelector('.media-ecoule')!.textContent).toBe('6:40');
   });
@@ -311,6 +313,80 @@ describe('media card — actions', () => {
     piste.dispatchEvent(slide('pointermove', 80));
     piste.dispatchEvent(slide('pointerup', 80));
     expect(act.mock.calls).toEqual([['media_player', 'volume_down', 'media_player.tv']]);
+  });
+});
+
+/** A seekable track of 245 s, paused at 61 s: no clock moves the start under the test. */
+const SEEKABLE: SourceResolue = { ...BASE, progression: {
+  position: 61, duree: 245, avance: false, entite: 'media_player.plex', peutChercher: true } };
+
+describe('media card — seeking', () => {
+  const piste = (c: HTMLElement) => c.querySelector<HTMLElement>('.media-seek-piste');
+  const times = (c: HTMLElement) =>
+    [c.querySelector('.media-ecoule')!.textContent, c.querySelector('.media-reste')!.textContent];
+
+  it('a seekable progress row owns its gesture and draws a thumb', () => {
+    const c = rendre(SEEKABLE);
+    expect(c.querySelector('.media-progression')!.hasAttribute(OWN_GESTURE_ATTR)).toBe(true);
+    expect(piste(c)!.querySelector('.media-seek-pouce')).not.toBeNull();
+  });
+
+  it('without peutChercher: no thumb, no own gesture', () => {
+    const c = rendre(BASE);
+    expect(c.querySelector('.media-progression')!.hasAttribute(OWN_GESTURE_ATTR)).toBe(false);
+    expect(piste(c)).toBeNull();
+    expect(c.querySelector('.media-seek-pouce')).toBeNull();
+  });
+
+  it('sliding half the width shows the target while dragging and seeks once on release', () => {
+    vi.useFakeTimers();
+    const act = vi.fn();
+    brancherMedia(act, vi.fn(), () => rendre(SEEKABLE));
+    const c = rendre(SEEKABLE);
+    piste(c)!.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    piste(c)!.dispatchEvent(slide('pointerdown', 100));
+    piste(c)!.dispatchEvent(slide('pointermove', 300));   // +1/2 of 245 s from 61 s
+    // 183 s, not the brief's `3:23`: 61 + 122.5 snaps to whole seconds.
+    expect(times(c)).toEqual(['3:03', '−1:02']);
+    expect(c.querySelector('.media-progression')!.hasAttribute(GLISSE_ATTR)).toBe(true);
+    expect(act).not.toHaveBeenCalled();
+    piste(c)!.dispatchEvent(slide('pointerup', 300));
+    expect(act.mock.calls).toEqual([['media_player', 'media_seek', 'media_player.plex', { seek_position: 183 }]]);
+    vi.advanceTimersByTime(PENDING_MS);   // let the pending target expire for the other tests
+    vi.useRealTimers();
+  });
+
+  it('a tap or a vertical drift seeks nothing', () => {
+    const act = vi.fn();
+    brancherMedia(act, vi.fn(), () => rendre(SEEKABLE));
+    const c = rendre(SEEKABLE);
+    piste(c)!.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    tap(piste(c)!);
+    piste(c)!.dispatchEvent(slide('pointerdown', 100));
+    piste(c)!.dispatchEvent(new PointerEvent('pointermove', { clientX: 100, clientY: 140, pointerId: 1 }));
+    piste(c)!.dispatchEvent(new PointerEvent('pointerup', { clientX: 100, clientY: 140, pointerId: 1 }));
+    expect(act).not.toHaveBeenCalled();
+    expect(times(c)).toEqual(['1:01', '−3:04']);
+  });
+
+  it('the per-second tick does not overwrite the target while dragging', () => {
+    vi.useFakeTimers();
+    brancherMedia(vi.fn(), vi.fn(), () => rendre(SEEKABLE));
+    const c = rendre(SEEKABLE);
+    piste(c)!.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    piste(c)!.dispatchEvent(slide('pointerdown', 100));
+    piste(c)!.dispatchEvent(slide('pointermove', 300));
+    const tick = () => writeProgress(c, { secondes: 61, duree: 245, avance: true, ancreMs: 0 }, 5_000, true);
+    tick();
+    expect(times(c)).toEqual(['3:03', '−1:02']);
+    expect(c.querySelector<HTMLElement>('.media-progression')!.style.getPropertyValue('--progression'))
+      .toBe(String(183 / 245));
+    // Released, the target stays until Home Assistant reaches it: the tick still keeps off.
+    piste(c)!.dispatchEvent(slide('pointerup', 300));
+    tick();
+    expect(times(c)).toEqual(['3:03', '−1:02']);
+    vi.advanceTimersByTime(PENDING_MS);
+    vi.useRealTimers();
   });
 });
 

@@ -21,6 +21,8 @@ import type { Progression } from './progression';
  *  VOLUME_STEP…), l'entité Plex 131584 (PLAY_MEDIA+BROWSE uniquement, donc AUCUNE commande). */
 export const CAP = {
   PAUSE: 1,
+  /** `media_seek`: asked of the entity that carries the progress, never of the transport's. */
+  SEEK: 2,
   VOLUME_SET: 4,
   PRECEDENT: 16,
   SUIVANT: 32,
@@ -77,7 +79,12 @@ export type SourceResolue = {
   affiche?: string;
   /** Revue tâche 15 : porte désormais `majLe` (`media_position_updated_at`) et `avance`, sans
    *  quoi le rail ne pouvait pas être décompté côté navigateur — cf. `progression.ts`. */
-  progression?: Progression;
+  progression?: Progression & {
+    /** The entity the progress was read on: the one a seek goes to. */
+    entite: string;
+    /** That entity declares `SEEK` and the track has a duration (a live stream has none). */
+    peutChercher: boolean;
+  };
   transport?: {
     entite: string; peutPause: boolean; peutPrecedent: boolean; peutSuivant: boolean;
     // Correctif important (revue tâche 6) : bit PLAY distinct de peutPause (cf. CAP.PLAY
@@ -174,7 +181,7 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
   const sousTitre = premier(etat, decl.sousTitre, (e) =>
     texte(e.attributs['media_series_title']) ?? texte(e.attributs['media_artist'])) ?? '';
   const affiche = vignetter(premier(etat, decl.affiche, (e) => texte(e.attributs['entity_picture'])));
-  const progression = premier(etat, decl.progression, (e) => {
+  const progression = premier(etat, decl.progression, (e, entite) => {
     const position = nombre(e.attributs['media_position']);
     const duree = nombre(e.attributs['media_duration']);
     // Une durée nulle ou absente rendrait une fraction infinie : pas de progression du tout
@@ -193,6 +200,9 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
       // L'état du lecteur QUI PORTE la progression, jamais celui du transport (qui vit souvent
       // sur une autre entité, cf. le tableau en tête de ce fichier). En pause, le rail se fige.
       avance: e.etat === 'playing',
+      entite,
+      // `duree > 0` already holds here; it is restated so the rule reads whole where it is made.
+      peutChercher: (capacites(e) & CAP.SEEK) !== 0 && duree > 0,
     };
   });
   // Correctif tâche 16 (défaut constaté à l'écran le 2026-08-03 20:44, film en cours) : `enLecture`

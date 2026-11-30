@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Etat } from '../src/etat';
-import { resoudreSource, vignetter, LARGEUR_AFFICHE, type DeclarationSource } from '../src/media';
+import { resoudreSource, vignetter, LARGEUR_AFFICHE, CAP, type DeclarationSource } from '../src/media';
 
 /** Déclaration réelle de la source « Télévision » du salon : quatre entités, aucune ne sachant
  *  tout faire. Reproduite ici plutôt qu'importée de `ecran.ts` pour que ce test reste vrai même
@@ -264,6 +264,47 @@ describe('piece and active', () => {
     for (const st of ['playing', 'buffering']) {
       const etat = etatAvec({ 'media_player.plex_tv': { etat: st, attributs: {} } });
       expect(resoudreSource(etat, decl)!.active).toBe(true);
+    }
+  });
+});
+
+describe('resoudreSource — seeking', () => {
+  it('SEEK is bit 2 of MediaPlayerEntityFeature', () => {
+    expect(CAP.SEEK).toBe(2);
+  });
+
+  it('the entity that carries the progress and declares SEEK can be sought', () => {
+    const etat = etatAvec({
+      'media_player.plex_tv': { etat: 'playing', attributs: {
+        media_title: 'X', media_position: 8, media_duration: 1545, supported_features: 131584 | CAP.SEEK } },
+      'media_player.televiseur_salon_3': { etat: 'on', attributs: { supported_features: 153529 } },
+    });
+    const s = resoudreSource(etat, TELE)!;
+    // The seek goes to the entity of the progress, never to the transport's.
+    expect(s.progression?.entite).toBe('media_player.plex_tv');
+    expect(s.transport?.entite).toBe('media_player.televiseur_salon_3');
+    expect(s.progression?.peutChercher).toBe(true);
+  });
+
+  it('without SEEK on the progress entity, nothing can be sought', () => {
+    const etat = etatAvec({
+      'media_player.plex_tv': { etat: 'playing', attributs: {
+        media_title: 'X', media_position: 8, media_duration: 1545, supported_features: 131584 } },
+      // SEEK elsewhere (the transport) does not make the progress seekable.
+      'media_player.televiseur_salon_3': { etat: 'on', attributs: { supported_features: 153529 | CAP.SEEK } },
+    });
+    const s = resoudreSource(etat, TELE)!;
+    expect(s.progression?.entite).toBe('media_player.plex_tv');
+    expect(s.progression?.peutChercher).toBe(false);
+  });
+
+  it('a live stream (no or zero duration) has no progress to seek', () => {
+    for (const media_duration of [0, undefined]) {
+      const etat = etatAvec({
+        'media_player.plex_tv': { etat: 'playing', attributs: {
+          media_title: 'X', media_position: 8, media_duration, supported_features: CAP.SEEK } },
+      });
+      expect(resoudreSource(etat, TELE)!.progression?.peutChercher ?? false).toBe(false);
     }
   });
 });

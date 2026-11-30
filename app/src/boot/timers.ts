@@ -2,7 +2,7 @@
  *  saying anything: the media progress rail, the timer countdowns and the waking of the night
  *  screen. Each works on the shared `ScreenState`; the intervals themselves are armed once only,
  *  by `wireScreen` (`boot/wiring.ts`). */
-import { writeProgress } from '../rendu/media';
+import { writeProgress } from '../rendu/media-progress';
 import { restantAncre, formaterRestant } from '../minuteur';
 import { writeTime } from '../rendu/minuteur';
 import { solidStyle } from '../rendu/card-frame';
@@ -11,7 +11,7 @@ import { horlogeMonotone, RETOUR_MS } from './constants';
 import type { ScreenState } from './state';
 
 /** Moves the media card's progress forward between two redraws: the elapsed and remaining
- *  times, and the rail (`writeProgress`, `rendu/media.ts` — one anchor, one instant, so the text
+ *  times, and the rail (`writeProgress`, `rendu/media-progress.ts` — one anchor, one instant, so the text
  *  and the bar never disagree). Refusals, each taken from a lesson this project already paid for:
  *   - `document.hidden`: the tablet's screen is off at night. Writing every second until morning
  *     on a machine with 130 MB free paints nothing — same lesson as `mesurer` (`mouvement.ts`);
