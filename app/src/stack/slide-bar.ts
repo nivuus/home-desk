@@ -19,9 +19,11 @@ import type { CardPressHandlers } from './swipe';
 /** Marks an element whose contacts are its own: a drag that starts inside it is not a swipe. */
 export const OWN_GESTURE_ATTR = 'data-own-gesture';
 
-/** `start` moved by `dxPx` of travel over a bar `widthPx` wide, snapped to `step`, in [0, 1]. */
+/** `start` moved by `dxPx` of travel over a bar `widthPx` wide, snapped to `step`, in [0, 1].
+ *  Under half a step of travel it is `start` itself, unsnapped: a stray touch or a vertical drift
+ *  never moves a value that sits off the grid (a volume of 17 % set elsewhere stays 17 %). */
 export function dragValue(start: number, dxPx: number, widthPx: number, step: number): number {
-  if (widthPx <= 0) return start;
+  if (widthPx <= 0 || Math.abs(dxPx / widthPx) < step / 2) return start;
   const snapped = Math.round((start + dxPx / widthPx) / step) * step;
   // `toFixed` drops the float artefact of the product (3 × 0.05 = 0.15000000000000002).
   return Math.min(1, Math.max(0, Number(snapped.toFixed(10))));

@@ -17,6 +17,7 @@ import { html, type TemplateResult } from 'lit';
 import type { SourceResolue } from '../media';
 import { slideBar, type SlideHandlers } from '../stack/slide-bar';
 import { icone } from './icones';
+import { minuteurFnParDefaut } from '../minuteurs';
 
 type Act = (domain: string, service: string, entity: string, data?: Record<string, unknown>) => void;
 
@@ -73,11 +74,14 @@ function shownLevel(entity: string, published: number): number {
  *  and a repaint installs new handlers; and it names the player the slide STARTED on, because a
  *  repaint may hand the same track to another player mid-slide (another source took the card):
  *  the rest of the slide must neither be sent to that one nor strand the first one's level.
- *  - `level`: a settable player, its `pending` entry;
+ *  - `level`: a settable player, its `pending` entry, and the trailing send armed while a level
+ *    waits for the throttle window to close;
  *  - `steps`: a step-only player, the steps already sent by this slide. */
 type Slide =
-  | { kind: 'level'; entity: string; p: Pending }
+  | { kind: 'level'; entity: string; p: Pending; trailing?: ReturnType<typeof setTimeout> }
   | { kind: 'steps'; entity: string; sent: number };
+/* ONE record for the whole screen: it assumes one volume bar on screen, which holds because a
+   screen shows one media card (the stack shows one card at a time) and one finger slides it. */
 let slide: Slide | null = null;
 
 /** Where a step-only slide starts on its 0..1 scale: the middle, so it can go both ways. Its
@@ -100,11 +104,23 @@ function startLevel(entity: string, published: number): Slide {
 
 /** The handlers of a volume track. Only `start` belongs to the render that saw the contact;
  *  the moves and the end act on `slide`, whichever render's handlers receive them. */
-function bar(start: () => Slide, act: Act, repaint: () => void, now: () => number): SlideHandlers {
+function bar(start: () => Slide, act: Act, repaint: () => void, now: () => number,
+  minuteurFn: typeof setTimeout): SlideHandlers {
   const send = (s: Slide & { kind: 'level' }, level: number): void => {
+    clearTimeout(s.trailing);
+    s.trailing = undefined;
     s.p.sent = level;
     s.p.sentAt = now();
     act('media_player', 'volume_set', s.entity, { volume_level: level });
+  };
+  /** A level held back by the throttle goes out when its window closes, so a finger that pauses
+   *  hears the level it sees without having to move or lift. */
+  const trail = (s: Slide & { kind: 'level' }, waitMs: number): void => {
+    if (s.trailing !== undefined) return;
+    s.trailing = minuteurFn(() => {
+      s.trailing = undefined;
+      if (slide === s && s.p.level !== s.p.sent) send(s, s.p.level);
+    }, waitMs);
   };
   return slideBar({
     step: 1 / GRID,
@@ -123,13 +139,19 @@ function bar(start: () => Slide, act: Act, repaint: () => void, now: () => numbe
         return;
       }
       s.p.level = v;
-      if (v !== s.p.sent && (s.p.sentAt === null || now() - s.p.sentAt >= THROTTLE_MS)) send(s, v);
+      if (v !== s.p.sent) {
+        const waitMs = s.p.sentAt === null ? 0 : THROTTLE_MS - (now() - s.p.sentAt);
+        if (waitMs <= 0) send(s, v);
+        else trail(s, waitMs);
+      }
       repaint();
     },
     onEnd: (v) => {
       const s = slide;
       slide = null;
       if (s === null || s.kind === 'steps') return;
+      clearTimeout(s.trailing);
+      s.trailing = undefined;
       const { entity, p } = s;
       p.sliding = false;
       p.level = v;
@@ -145,10 +167,10 @@ function bar(start: () => Slide, act: Act, repaint: () => void, now: () => numbe
       }
       repaint();
     },
-  });
+  }, minuteurFn);
 }
 
-const percent = (level: number): string => `${Math.round(level * 100)} %`;
+const percent = (level: number): string => `${Math.round(level * 100)}\u00a0%`;
 
 /** The track takes the finger: its width is the full scale (`slideBar` measures it). */
 function track(h: SlideHandlers, level: boolean): TemplateResult {
@@ -169,20 +191,24 @@ const speaker = html`<span class="media-vol-icone" data-tone-box>${icone('volume
 
 export function volumeRow(
   v: SourceResolue['volume'], act: Act, repaint: () => void,
-  // Injectable like `geste.ts`'s clock: the throttle reads it, never a timer.
+  // Injectable like `geste.ts`'s clock: the throttle measures its window with it.
   now: () => number = Date.now,
+  // Injectable like `slideBar`'s: the trailing send and the slide's safety net.
+  minuteurFn: typeof setTimeout = minuteurFnParDefaut,
 ): TemplateResult | '' {
   if (v === undefined) return '';
   if (v.parPas) {
     return html`<div class="media-volume" data-own-gesture data-mvt="detail:volume">
-      ${speaker}${track(bar(() => ({ kind: 'steps', entity: v.entite, sent: 0 }), act, repaint, now), false)}
+      ${speaker}${track(bar(() => ({ kind: 'steps', entity: v.entite, sent: 0 }),
+        act, repaint, now, minuteurFn), false)}
     </div>`;
   }
   if (v.niveau === undefined) return '';
   const published = v.niveau;
   const level = shownLevel(v.entite, published);
   return html`<div class="media-volume" data-own-gesture data-mvt="detail:volume" style="--niveau:${level}">
-    ${speaker}${track(bar(() => startLevel(v.entite, published), act, repaint, now), true)}
+    ${speaker}${track(bar(() => startLevel(v.entite, published),
+      act, repaint, now, minuteurFn), true)}
     <div class="media-niveau-texte" data-tone-box>${percent(level)}</div>
   </div>`;
 }

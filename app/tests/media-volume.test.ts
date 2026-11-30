@@ -119,7 +119,7 @@ const pe = (type: string, x: number, y = 100, id = 1): PointerEvent =>
 
 /** A tiny screen: `published` is what Home Assistant says, `repaint` re-renders like `dessiner`,
  *  `clock.t` is the throttle's clock. */
-function mount(entity: string, published: number | undefined, parPas = false) {
+function mount(entity: string, published: number | undefined, parPas = false, width = W) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const state = { published };
@@ -132,7 +132,7 @@ function mount(entity: string, published: number | undefined, parPas = false) {
   repaint();
   const track = (): HTMLElement => {
     const el = host.querySelector<HTMLElement>('.media-vol-piste')!;
-    el.getBoundingClientRect = () => ({ width: W } as DOMRect);
+    el.getBoundingClientRect = () => ({ width } as DOMRect);
     return el;
   };
   const shown = () => host.querySelector('.media-niveau-texte')?.textContent;
@@ -159,7 +159,7 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
     expect(row.querySelector('.media-vol-icone svg')).not.toBeNull();
     expect(row.querySelector('.media-vol-piste .media-vol-plein')).not.toBeNull();
     expect(row.querySelector('.media-vol-piste .media-vol-pouce')).not.toBeNull();
-    expect(m.shown()).toBe('17 %');
+    expect(m.shown()).toBe('17\u00a0%');
     expect(m.niveau()).toBe('0.17');
     expect(row.querySelector('.media-pas')).toBeNull();
   });
@@ -167,7 +167,7 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
   it('a quarter of the width from 0.17 shows 0.40 at once and sends it', () => {
     const m = mount('media_player.quarter', 0.17);
     m.slide([W / 4]);
-    expect(m.shown()).toBe('40 %');
+    expect(m.shown()).toBe('40\u00a0%');
     expect(m.niveau()).toBe('0.4');
     expect(m.sent()).toEqual([['volume_set', 0.4]]);
     m.release(W / 4);
@@ -180,7 +180,7 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
     expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.4]]);
     m.clock.t += 10;
     m.track().dispatchEvent(pe('pointermove', 100 + 5 * STEP));   // 0.45, 10 ms later: held back
-    expect(m.shown()).toBe('45 %');
+    expect(m.shown()).toBe('45\u00a0%');
     expect(m.act).toHaveBeenCalledTimes(2);
     m.release(5 * STEP);
     expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.4], ['volume_set', 0.45]]);
@@ -201,10 +201,48 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
     m.track().dispatchEvent(pe('pointermove', 100, 100 + SEUIL_PX * 3));
     m.track().dispatchEvent(pe('pointerup', 100, 100 + SEUIL_PX * 3));
     expect(m.act).not.toHaveBeenCalled();
-    expect(m.shown()).toBe('40 %');
+    expect(m.shown()).toBe('40\u00a0%');
     m.state.published = 0.2;                     // changed elsewhere: shows at once
     m.repaint();
-    expect(m.shown()).toBe('20 %');
+    expect(m.shown()).toBe('20\u00a0%');
+  });
+
+  it('off the grid, a vertical slide past the threshold sends nothing and keeps the level', () => {
+    const m = mount('media_player.off-grid-vertical', 0.17);
+    m.track().dispatchEvent(pe('pointerdown', 100, 100));
+    m.track().dispatchEvent(pe('pointermove', 101, 100 + SEUIL_PX * 3));
+    m.track().dispatchEvent(pe('pointerup', 101, 100 + SEUIL_PX * 3));
+    expect(m.act).not.toHaveBeenCalled();
+    expect(m.shown()).toBe('17\u00a0%');
+  });
+
+  it('off the grid, a horizontal drift past the threshold but under half a step sends nothing', () => {
+    // 600 px wide: half a step is 15 px, more than the threshold.
+    const m = mount('media_player.off-grid-drift', 0.17, false, 600);
+    m.slide([SEUIL_PX + 2]);
+    m.release(SEUIL_PX + 2);
+    expect(m.act).not.toHaveBeenCalled();
+    expect(m.shown()).toBe('17\u00a0%');
+  });
+
+  it('a finger that pauses inside the throttle gets its level sent when the window closes', () => {
+    const m = mount('media_player.trailing', 0.2);
+    m.slide([STEP, 2 * STEP], 50);               // 0.25 sent, 0.3 held back 50 ms later
+    expect(m.sent()).toEqual([['volume_set', 0.25]]);
+    m.clock.t += 100;
+    vi.advanceTimersByTime(100);                 // the window closes 150 ms after the first send
+    expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.3]]);
+    vi.advanceTimersByTime(1000);
+    m.release(2 * STEP);                         // 0.3 already sent: nothing more
+    expect(m.act).toHaveBeenCalledTimes(2);
+  });
+
+  it('a release inside the window cancels the trailing send: the release sends once', () => {
+    const m = mount('media_player.trailing-release', 0.2);
+    m.slide([STEP, 2 * STEP], 50);
+    m.release(2 * STEP);
+    vi.advanceTimersByTime(1000);
+    expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.3]]);
   });
 
   it('an echo of an intermediate value does not move the shown level back, nor lose the drag', () => {
@@ -212,14 +250,14 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
     m.slide([STEP, 4 * STEP]);                   // 0.25 then 0.4, both sent
     m.state.published = 0.25;                    // HA echoes the first, late
     m.repaint();
-    expect(m.shown()).toBe('40 %');
+    expect(m.shown()).toBe('40\u00a0%');
     m.clock.t += 200;
     m.track().dispatchEvent(pe('pointermove', 100 + 6 * STEP));
     expect(m.sent()[m.sent().length - 1]).toEqual(['volume_set', 0.5]);
     m.release(6 * STEP);
     m.state.published = 0.4;                     // the second echo, after the release
     m.repaint();
-    expect(m.shown()).toBe('50 %');
+    expect(m.shown()).toBe('50\u00a0%');
   });
 
   it('a refused change falls back to the published level after PENDING_MS', () => {
@@ -227,9 +265,9 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
     m.slide([W / 4]);
     m.release(W / 4);
     m.repaint();                                 // HA republishes 0.17: refused
-    expect(m.shown()).toBe('40 %');
+    expect(m.shown()).toBe('40\u00a0%');
     vi.advanceTimersByTime(PENDING_MS);
-    expect(m.shown()).toBe('17 %');
+    expect(m.shown()).toBe('17\u00a0%');
     expect(m.niveau()).toBe('0.17');
   });
 
@@ -241,7 +279,7 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
     m.repaint();
     m.state.published = 0.1;                     // someone else turns it down
     m.repaint();
-    expect(m.shown()).toBe('10 %');
+    expect(m.shown()).toBe('10\u00a0%');
   });
 
   it('a second slide before HA answers starts from the level asked, not the stale one', () => {
@@ -259,7 +297,7 @@ describe('volumeRow: a settable player, a thin bar the finger slides', () => {
     vi.advanceTimersByTime(DELAI_SECOURS_MS);
     expect(m.sent()).toEqual([['volume_set', 0.25], ['volume_set', 0.3]]);
     vi.advanceTimersByTime(PENDING_MS);
-    expect(m.shown()).toBe('20 %');
+    expect(m.shown()).toBe('20\u00a0%');
   });
 });
 

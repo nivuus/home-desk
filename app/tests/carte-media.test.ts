@@ -122,7 +122,7 @@ describe('media card — layout', () => {
 
   it('a known level fills the bar and is written beside it', () => {
     const c = rendre(BASE);
-    expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('40 %');
+    expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('40\u00a0%');
     expect(c.querySelector('.media-vol-piste .media-vol-pouce')).not.toBeNull();
     expect(c.querySelector<HTMLElement>('.media-volume')!.style.getPropertyValue('--niveau')).toBe('0.4');
   });
@@ -293,7 +293,7 @@ describe('media card — actions', () => {
     piste.dispatchEvent(slide('pointermove', 120));   // 1/20 of the width: one 5 % step
     expect(act).toHaveBeenCalledWith('media_player', 'volume_set', 'media_player.philips',
       { volume_level: 0.45 });
-    expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('45 %');
+    expect(c.querySelector('.media-niveau-texte')!.textContent).toBe('45\u00a0%');
     expect(c.querySelector<HTMLElement>('.media-volume')!.style.getPropertyValue('--niveau')).toBe('0.45');
     piste.dispatchEvent(slide('pointerup', 120));
     expect(act).toHaveBeenCalledTimes(1);

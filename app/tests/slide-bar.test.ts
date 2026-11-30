@@ -46,6 +46,15 @@ describe('dragValue', () => {
   it('a bar with no width keeps the start', () => {
     expect(dragValue(0.5, 10, 0, 0.05)).toBe(0.5);
   });
+  it('under half a step of travel keeps the start exactly, even off the grid', () => {
+    expect(dragValue(0.17, 0, 311, 0.05)).toBe(0.17);
+    expect(dragValue(0.17, 0.02 * 311, 311, 0.05)).toBe(0.17);
+    expect(dragValue(0.17, -0.02 * 311, 311, 0.05)).toBe(0.17);
+  });
+  it('past half a step, the travel snaps to the grid', () => {
+    expect(dragValue(0.17, 0.03 * 311, 311, 0.05)).toBe(0.2);
+    expect(dragValue(0.17, -0.03 * 311, 311, 0.05)).toBe(0.15);
+  });
 });
 
 describe('slideBar', () => {
