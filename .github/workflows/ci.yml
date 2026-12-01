@@ -38,7 +38,7 @@ jobs:
     # once it became 26.04). The tag MUST equal the @playwright/test version
     # pinned in app/package.json - bump both together.
     container:
-      image: mcr.microsoft.com/playwright:v1.60.0-noble
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
       options: --user 1001
     defaults:
       run:
