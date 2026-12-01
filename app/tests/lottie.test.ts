@@ -35,7 +35,7 @@ describe('chargerLottie', () => {
   it('injects the local bundle, pinned to the installed version', () => {
     void lottie.chargerLottie();
     expect(scripts().map((s) => s.getAttribute('src')))
-      .toEqual(['/local/wallpanel/dotlottie.js?v=0.80.0']);
+      .toEqual(['/local/wallpanel/dotlottie.js?v=0.83.2']);
   });
 
   it('pins the version the package lock actually installs', () => {
@@ -75,7 +75,7 @@ describe('chargerLottie', () => {
     // Versioned like the bundle: after an upgrade, a 31-day cached WASM of the previous release
     // must not be paired with the new JS.
     expect(resolu.setWasmUrl).toHaveBeenCalledWith(
-      '/local/wallpanel/assets/dotlottie-player.wasm?v=0.80.0');
+      '/local/wallpanel/assets/dotlottie-player.wasm?v=0.83.2');
 
     await lottie.chargerLottie();
     expect(DotLottie.setWasmUrl).toHaveBeenCalledTimes(1);

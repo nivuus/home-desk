@@ -18,7 +18,7 @@ import type { DotLottie } from '@lottiefiles/dotlottie-web';
  *  them to reach the tablets — and together, since the WASM must match the JS glue of the same
  *  release (a new `dotlottie.js` with a cached old WASM would fail every Lottie).
  *  `tests/lottie.test.ts` fails if it drifts from the installed package. */
-export const VERSION_LOTTIE = '0.80.0';
+export const VERSION_LOTTIE = '0.83.2';
 
 const URL_BUNDLE = `/local/wallpanel/dotlottie.js?v=${VERSION_LOTTIE}`;
 const URL_WASM = `/local/wallpanel/assets/dotlottie-player.wasm?v=${VERSION_LOTTIE}`;
