@@ -129,9 +129,11 @@ répertoire inexistant.
 |---|---|---|
 | `dist/` | `www/wallpanel/` | remplacement d'arbre |
 | `custom_components/vignette/` | `custom_components/vignette/` | remplacement d'arbre |
+| `custom_components/home_desk/` | `custom_components/home_desk/` | remplacement d'arbre |
+| `custom_components/youtube_miniature/` | `custom_components/youtube_miniature/` | remplacement d'arbre |
 | `packages/home_desk.yaml` | `packages/home_desk.yaml` | copie de fichier |
 
-### Trois gestes qui restent à l'opérateur
+### Quatre gestes qui restent à l'opérateur
 
 Le hook n'écrit **jamais** dans `configuration.yaml` : il signale, vous ajoutez.
 
@@ -139,11 +141,15 @@ Le hook n'écrit **jamais** dans `configuration.yaml` : il signale, vous ajoutez
    affiches de média arrivent en pleine résolution : une affiche 2000×3000
    occupe ~23 Mo décodée et **tue la WebView des Fire 7** (4 morts en 48 s
    mesurées ; 0 à 400×600).
-2. **`packages: !include_dir_named packages`** sous `homeassistant:`. Sans
+2. **`youtube_miniature:`** en premier niveau de `configuration.yaml`. Sans
+   elle, une vidéo YouTube castée n'a pas de miniature sur la carte média :
+   la carte garde la teinte de l'application. Composant séparé de
+   `home_desk` : si son prérequis `yt-dlp` ne s'installe pas, seul lui tombe.
+3. **`packages: !include_dir_named packages`** sous `homeassistant:`. Sans
    elle, `packages/home_desk.yaml` est déposé mais jamais chargé, et les trois
    écrans restent **sans luminosité adaptative, sans garde thermique et sans
    thème jour/nuit**. La même ligne sert au fragment d'intents de `home-stock`.
-3. **Vérifier la `startUrl` des trois tablettes** dans Fully Kiosk : elle doit
+4. **Vérifier la `startUrl` des trois tablettes** dans Fully Kiosk : elle doit
    pointer sur `/local/wallpanel/<piece>.html`.
 
 ## Dépendances d'exécution

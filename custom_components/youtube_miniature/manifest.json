@@ -1,0 +1,10 @@
+{
+  "domain": "youtube_miniature",
+  "name": "YouTube miniature",
+  "version": "1.0.0",
+  "documentation": "https://github.com/nivuus/home-desk",
+  "dependencies": ["http", "websocket_api"],
+  "codeowners": [],
+  "requirements": ["yt-dlp>=2026.07.04"],
+  "iot_class": "cloud_polling"
+}

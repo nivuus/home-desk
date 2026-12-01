@@ -44,7 +44,11 @@ function touchscreen(cdp) {
 
 const PAUSE = '.actions .bouton.primaire';
 const NEXT = '.actions .bouton >> nth=2';
-const PLUS = '.media-pas >> nth=1';
+/** The media card's volume bar: a contact on it is its own (`OWN_GESTURE_ATTR`), never a swipe. */
+const VOLUME = '.media-vol-piste';
+/** The elapsed time under the seek bar: it reaches the page only through the seek track's
+ *  overhang (`.media-seek-piste`, `styles/media.css`), the part that makes its target 44 px. */
+const ELAPSED = '.media-ecoule';
 const CAMERA = '.actions .bouton[aria-label="Caméra"]';
 /** Past the camera's hold delay (`CAMERA_HOLD`, 300 ms), with room for a slow CI. */
 const HOLD_MS = 700;
@@ -73,6 +77,20 @@ const tapOn = (on) => async (page, t) => {
   const p1 = { ...(await centre(page, on)), id: 1 };
   await t.start([p1]);
   await t.slide(p1, TAP_SLIDE_PX);
+  await t.end();
+};
+
+/** Final review, finding 8: the seek track's touch target overhangs its row by 25 px below
+ *  (`.media-seek-piste`), and on a source without a volume row it reaches into the top of the
+ *  76 px play disc (measured: 3.6 px). The disc must win there. The volume row is taken out of
+ *  the painted card to lay the card out as such a source's. */
+const tapDiscTopWithoutVolume = async (page, t) => {
+  await page.evaluate(() => document.querySelector('.carte .media-volume').remove());
+  const box = await page.locator(PAUSE).boundingBox();
+  const seek = await page.locator('.media-seek-piste').boundingBox();
+  const p1 = { x: box.x + box.width / 2, y: box.y + 2, id: 1 };
+  if (p1.y >= seek.y + seek.height) throw new Error('the seek track does not reach the disc: nothing to check');
+  await t.start([p1]);
   await t.end();
 };
 
@@ -111,21 +129,37 @@ export const SCENARIOS = [
   { what: 'a phantom pointerdown on the pause button during a swipe from the title fires nothing',
     run: swipeWithPhantom('.carte .titre', PAUSE), contacts: 2,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 1 },
-  { what: 'a phantom pointerdown on a volume stepper during a swipe from the next button fires nothing',
-    run: swipeWithPhantom(NEXT, PLUS), contacts: 2,
+  { what: 'a phantom pointerdown on the volume bar during a swipe from the next button fires nothing',
+    run: swipeWithPhantom(NEXT, VOLUME), contacts: 2,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 1 },
   { what: 'a swipe that starts on the pause button does not fire it',
     run: swipeFrom(PAUSE), contacts: 1,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 1 },
-  { what: 'a swipe that starts on a volume stepper does not step',
-    run: swipeFrom(PLUS), contacts: 1,
-    expected: (log) => acts(log).length === 0 && swipes(log).length === 1 },
+  { what: 'a slide that starts on the volume bar sets the volume and never swipes the card',
+    run: swipeFrom(VOLUME), contacts: 1,
+    expected: (log) => acts(log).length > 0 && acts(log).every((a) => a === 'media_player.volume_set')
+      && swipes(log).length === 0 },
   { what: `a tap on the pause button that slides ${TAP_SLIDE_PX} px fires it exactly once`,
     run: tapOn(PAUSE), contacts: 1,
     expected: (log) => acts(log).length === 1 && swipes(log).length === 0 },
-  { what: `a tap on a volume stepper that slides ${TAP_SLIDE_PX} px steps exactly once`,
-    run: tapOn(PLUS), contacts: 1,
-    expected: (log) => acts(log).length === 1 && swipes(log).length === 0 },
+  { what: 'a phantom pointerdown on the pause button during a slide on the volume bar fires no pause',
+    run: swipeWithPhantom(VOLUME, PAUSE), contacts: 2,
+    expected: (log) => acts(log).length > 0 && acts(log).every((a) => a === 'media_player.volume_set')
+      && swipes(log).length === 0 },
+  { what: `a tap on the volume bar that slides ${TAP_SLIDE_PX} px changes nothing`,
+    run: tapOn(VOLUME), contacts: 1,
+    expected: (log) => acts(log).length === 0 && swipes(log).length === 0 },
+  { what: 'a slide that starts on the elapsed time seeks once on release and never swipes the card',
+    run: swipeFrom(ELAPSED), contacts: 1,
+    expected: (log) => acts(log).length === 1 && acts(log)[0] === 'media_player.media_seek'
+      && swipes(log).length === 0 },
+  { what: `a tap on the elapsed time that slides ${TAP_SLIDE_PX} px seeks nothing`,
+    run: tapOn(ELAPSED), contacts: 1,
+    expected: (log) => acts(log).length === 0 && swipes(log).length === 0 },
+  { what: 'a tap on the top of the play disc, under the seek track\'s overhang, pauses and never seeks',
+    run: tapDiscTopWithoutVolume, contacts: 1,
+    expected: (log) => acts(log).length === 1 && acts(log)[0] !== 'media_player.media_seek'
+      && swipes(log).length === 0 },
   { what: 'holding the printer\'s camera button shows the camera over the 264 px card; lifting hides it',
     card: ['imprimante', 'camera'], run: holdCamera, contacts: 1,
     expected: (log) => acts(log).length === 0 && swipes(log).length === 0

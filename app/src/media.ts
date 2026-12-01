@@ -21,6 +21,8 @@ import type { Progression } from './progression';
  *  VOLUME_STEP…), l'entité Plex 131584 (PLAY_MEDIA+BROWSE uniquement, donc AUCUNE commande). */
 export const CAP = {
   PAUSE: 1,
+  /** `media_seek`: asked of the entity that carries the progress, never of the transport's. */
+  SEEK: 2,
   VOLUME_SET: 4,
   PRECEDENT: 16,
   SUIVANT: 32,
@@ -62,6 +64,10 @@ export type SourceResolue = {
   nom: string;
   /** Copied from the declaration. */
   piece?: string;
+  /** The app that plays: `app_name` of the entity the title was read on (none when that entity
+   *  names no app), or, when no entity has a title, of the first usable `titre` entity that names
+   *  one. What the card's label names after the room. Passed through untouched, in any script. */
+  app?: string;
   /** True when an entity of `titre`/`progression`/`transport` is in `ACTIVE_STATES`
    *  (`paused` excluded, unlike `joue`). */
   active: boolean;
@@ -77,7 +83,12 @@ export type SourceResolue = {
   affiche?: string;
   /** Revue tâche 15 : porte désormais `majLe` (`media_position_updated_at`) et `avance`, sans
    *  quoi le rail ne pouvait pas être décompté côté navigateur — cf. `progression.ts`. */
-  progression?: Progression;
+  progression?: Progression & {
+    /** The entity the progress was read on: the one a seek goes to. */
+    entite: string;
+    /** That entity declares `SEEK` and the track has a duration (a live stream has none). */
+    canSeek: boolean;
+  };
   transport?: {
     entite: string; peutPause: boolean; peutPrecedent: boolean; peutSuivant: boolean;
     // Correctif important (revue tâche 6) : bit PLAY distinct de peutPause (cf. CAP.PLAY
@@ -166,15 +177,23 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
   if (!joue && !allumee) return null;
   const active = toutes.some((id) => etat.estUtilisable(id) && ACTIVE_STATES.includes(etat.lire(id)!.etat));
 
-  // Repli du titre sur `app_name` (« Disney+ ») : mieux qu'un bloc muet quand une application ne
-  // publie aucune métadonnée — cas explicitement prévu par le spec, pas un accident.
-  const titre = premier(etat, decl.titre, (e) => texte(e.attributs['media_title']))
-    ?? premier(etat, decl.titre, (e) => texte(e.attributs['app_name']))
-    ?? '';
+  // The app is the one of the entity whose title the card shows: an idle Cast entity that still
+  // names "YouTube" must not label, tint or search for the film Plex plays (final review,
+  // finding 1). Only when no entity has a title does the first `app_name` stand for both: the
+  // title falls back on it (« Disney+ »), better than a mute block when an app publishes no
+  // metadata — a case the spec plans for, not an accident.
+  const titled = premier(etat, decl.titre, (e) => {
+    const title = texte(e.attributs['media_title']);
+    return title === undefined ? undefined : { title, app: texte(e.attributs['app_name']) };
+  });
+  const app = titled !== undefined
+    ? titled.app
+    : premier(etat, decl.titre, (e) => texte(e.attributs['app_name']));
+  const titre = titled?.title ?? app ?? '';
   const sousTitre = premier(etat, decl.sousTitre, (e) =>
     texte(e.attributs['media_series_title']) ?? texte(e.attributs['media_artist'])) ?? '';
   const affiche = vignetter(premier(etat, decl.affiche, (e) => texte(e.attributs['entity_picture'])));
-  const progression = premier(etat, decl.progression, (e) => {
+  const progression = premier(etat, decl.progression, (e, entite) => {
     const position = nombre(e.attributs['media_position']);
     const duree = nombre(e.attributs['media_duration']);
     // Une durée nulle ou absente rendrait une fraction infinie : pas de progression du tout
@@ -193,6 +212,9 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
       // L'état du lecteur QUI PORTE la progression, jamais celui du transport (qui vit souvent
       // sur une autre entité, cf. le tableau en tête de ce fichier). En pause, le rail se fige.
       avance: e.etat === 'playing',
+      entite,
+      // `duree > 0` already holds here; it is restated so the rule reads whole where it is made.
+      canSeek: (capacites(e) & CAP.SEEK) !== 0 && duree > 0,
     };
   });
   // Correctif tâche 16 (défaut constaté à l'écran le 2026-08-03 20:44, film en cours) : `enLecture`
@@ -231,5 +253,5 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
     return { entite: id, niveau: undefined, parPas: true };
   });
 
-  return { nom: decl.nom, piece: decl.piece, joue, active, allumee, titre, sousTitre, affiche, progression, transport, volume };
+  return { nom: decl.nom, piece: decl.piece, ...(app !== undefined ? { app } : {}), joue, active, allumee, titre, sousTitre, affiche, progression, transport, volume };   // policy: allow-fr (legacy `SourceResolue` fields)
 }

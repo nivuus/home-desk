@@ -1,0 +1,45 @@
+/* Mouvement. Jusqu'à la tâche 8, trois niveaux (`mvt-complet`/`mvt-sobre`/`mvt-aucun`) étaient
+   posés sur `#app` par `demarrage.ts` et pilotaient ICI, en CSS, la transition `transform` du
+   FLIP (`deplacer()`) et sa coupure sous `prefers-reduced-motion`/`?mouvement=`. Depuis la tâche 8
+   (moteur de mouvement), `transform`/`opacity` sont animés par le moteur via la Web Animations API
+   (`el.animate()`, `src/mouvement/moteur.ts`) — jamais par une transition CSS — et le niveau, FIXE
+   depuis la tâche 1 du chantier grammaire (`niveauDemande`, `src/mouvement.ts`), vit entièrement
+   dans ce moteur : il ne s'exprime plus du tout ici. `.commande` garde sa transition
+   `background`/`border-radius`,
+   déclarée plus haut dans ce fichier, HORS de ce bloc — c'est la SEULE que ce module ait jamais eu
+   besoin d'ajouter, `.mvt-aucun .commande` la répétait sans rien y changer — et
+   le retour au contact (`:active`, plus haut dans ce fichier) reste, comme avant, JAMAIS concerné
+   par une animation : il est instantané, HORS moteur, quel que soit ce que la dalle encaisse. */
+/* Le calque des sorties (2026-08-06). Les clones y sont posés en absolu à la place exacte qu'ils
+   occupaient : la mise en page réelle, elle, s'est déjà refermée. C'est ce qui garantit que la
+   hauteur du cadre 343 × 585 ne bouge jamais pendant une sortie. Aucun contact : un clone n'est
+   pas un bouton. */
+#mvt-fantomes { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
+/* Le calque de FOND, et le seul à vivre SOUS le contenu : il ne porte que la vue sortante d'une
+   traversée, qui doit rester visible derrière l'écran qui arrive. Tous les autres fantômes (tuiles,
+   chiffres, blocs) restent dans `#mvt-fantomes` au-dessus — un clone de tuile doit couvrir la
+   grille qu'il quitte, pas se cacher dessous. Deux calques plutôt qu'un `z-index` par fantôme :
+   `#mvt-fantomes` est lui-même un contexte d'empilement (`z-index: 5`), aucun de ses enfants ne
+   peut donc passer sous le contenu, quel que soit son propre `z-index`. */
+#mvt-fond { position: absolute; inset: 0; pointer-events: none; z-index: -1; overflow: hidden; }
+/* Le contenu repasse au-dessus de `::after` (retour au contact, plus haut dans ce fichier) : cette
+   couche générée est postérieure aux enfants réels dans l'ordre de peinture (même z-index:auto),
+   donc les couvrirait pendant son fondu de 200 ms sans ce z-index explicite. */
+.commande > * { position: relative; z-index: 1; }
+/* Fondu de palette (2026-08-06) — L'UNIQUE animation de couleur de l'application, et elle est
+   bornée dans le temps : `demarrage.ts` pose cette classe (via `Moteur.basculerPalette`), bascule
+   `.sombre`, puis la RETIRE 600 ms plus tard (`PALETTE_MS`, `grammaire.ts`). Posée en permanence,
+   elle croiserait aussi chaque changement d'état de tuile — doublant la transition `background
+   .3s, color 0s .3s` de `.commande` (plus haut) — et coûterait du repaint toute la journée :
+   exactement ce que le reste de ce fichier s'interdit (seuls `transform` et `opacity` sont animés
+   ailleurs). */
+/* M10 (revue finale) — LA DURÉE VIENT DE `grammaire.ts`, PLUS D'ICI. `--mvt-palette` est posée sur
+   `<html>` par `creerMoteur` à partir de `PALETTE_MS`, la même constante que le minuteur qui retire
+   la classe. Écrites séparément, les deux valeurs pouvaient dériver — la classe serait alors
+   retirée avant ou après la fin du fondu, sans erreur, sans test qui rougisse. `.6s` reste comme
+   repli pour une page servie sans moteur (il n'y en a aucune aujourd'hui) : sans lui, une valeur
+   manquante rendrait la déclaration invalide et la palette basculerait sec. */
+.fondu-palette, .fondu-palette * {
+  transition: background-color var(--mvt-palette, .6s) linear, color var(--mvt-palette, .6s) linear,
+              fill var(--mvt-palette, .6s) linear, border-color var(--mvt-palette, .6s) linear;
+}

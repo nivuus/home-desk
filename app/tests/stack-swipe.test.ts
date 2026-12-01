@@ -9,6 +9,7 @@ import { html, render } from 'lit';
 import { renderCardFrame, type CardFrame } from '../src/rendu/card-frame';
 import { attachSwipe, SLIDE_MS } from '../src/stack/swipe';
 import { SEUIL_PX, DELAI_SECOURS_MS } from '../src/geste';
+import { OWN_GESTURE_ATTR } from '../src/stack/slide-bar';
 
 type Opts = { dx?: number; dy?: number; id?: number; up?: 'pointerup' | 'pointercancel' };
 const pe = (type: string, x: number, y: number, id = 1) =>
@@ -194,6 +195,44 @@ describe('attachSwipe — one contact per card', () => {
     expect(animate.mock.calls[1][0]).toEqual([{ transform: 'translateX(-311px)' }, { transform: 'none' }]);
     expect((animate.mock.calls[1][1] as KeyframeAnimationOptions).duration).toBe(SLIDE_MS);
     expect(SLIDE_MS).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('attachSwipe — a bar that owns its gesture', () => {
+  /** A bar marked with `OWN_GESTURE_ATTR` inside the card body. */
+  function cardWithBar(): { el: HTMLElement; bar: HTMLElement; button: HTMLElement } {
+    const { el, button } = card();
+    const bar = document.createElement('div');
+    bar.setAttribute(OWN_GESTURE_ATTR, '');
+    const inner = document.createElement('span');
+    bar.appendChild(inner);
+    el.appendChild(bar);
+    return { el, bar: inner, button };
+  }
+
+  it('a horizontal drag that starts on the bar never moves the card', () => {
+    const { el, bar } = cardWithBar();
+    detach = attachSwipe(el, { count: 3, index: 1, onChange, onTouch });
+    bar.dispatchEvent(pe('pointerdown', 100, 100));
+    bar.dispatchEvent(pe('pointermove', 100 - SEUIL_PX * 4, 100));
+    expect(el.style.transform).toBe('');
+    bar.dispatchEvent(pe('pointerup', 100 - SEUIL_PX * 4, 100));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(el.style.transform).toBe('');
+  });
+
+  it('a phantom elsewhere on the card during it is still swallowed', () => {
+    const { el, bar, button } = cardWithBar();
+    detach = attachSwipe(el, { count: 3, index: 1, onChange, onTouch });
+    bar.dispatchEvent(pe('pointerdown', 100, 100, 1));
+    bar.dispatchEvent(pe('pointermove', 100 - SEUIL_PX * 2, 100, 1));
+    button.dispatchEvent(pe('pointerdown', 62, 101, 9));   // the phantom, over a button
+    button.dispatchEvent(pe('pointerup', 63, 101, 9));
+    bar.dispatchEvent(pe('pointerup', 100 - SEUIL_PX * 4, 100, 1));
+    expect(act).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    dragFrom(el, { dx: -(SEUIL_PX * 4) });                 // the card body still swipes after
+    expect(onChange).toHaveBeenCalledWith(2);
   });
 });
 

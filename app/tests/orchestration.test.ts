@@ -239,14 +239,18 @@ describe('actions des blocs de mode', () => {
       'media_player', 'media_pause', { entity_id: 'media_player.musique_salon' });
   });
 
-  it('a press on volume + sets the level 5 % higher', async () => {
+  it('sliding the volume bar a twentieth of its width sets the level 5 % higher', async () => {
     const { racine, pousser, appelerService } = await monterDemarrage(ECRANS.salon);
     await pousser('media_player.musique_salon', 'playing',
             { media_title: 'Blinding Lights', supported_features: 1 | 4, volume_level: 0.5 });
 
-    const plus = racine.querySelector('[data-mvt="detail:volume-plus"]')!;
-    plus.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    plus.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    const piste = racine.querySelector<HTMLElement>('.media-vol-piste')!;
+    piste.getBoundingClientRect = () => ({ width: 400 } as DOMRect);
+    const finger = (type: string, x: number) =>
+      new PointerEvent(type, { clientX: x, clientY: 50, pointerId: 1, bubbles: true });
+    piste.dispatchEvent(finger('pointerdown', 100));
+    piste.dispatchEvent(finger('pointermove', 120));
+    piste.dispatchEvent(finger('pointerup', 120));
 
     expect(appelerService).toHaveBeenCalledWith(
       'media_player', 'volume_set', { entity_id: 'media_player.musique_salon', volume_level: 0.55 });

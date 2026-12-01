@@ -1,0 +1,13 @@
+/* Colonne droite du bandeau (2026-08-02) : la température extérieure, puis la pastille
+   contextuelle sous elle — l'espace qui était vide. Alignée à droite, jamais ne mord sur l'heure
+   qui reste l'élément dominant du bandeau.
+   Largeur bornée par la piste de grille (`minmax(0, 44%)` sur `.cap`, cf. plus haut), pas par
+   cette règle : `min-width: 0` est ce qui compte ici, sinon un item de grille refuse de
+   rétrécir sous la largeur intrinsèque de son contenu (« 29° et des passages nuageux » forcerait
+   la piste à s'élargir plutôt que le texte à passer à la ligne). */
+.cap .droite { display: flex; flex-direction: column; justify-content: space-between;
+  align-items: flex-end; gap: 6px; min-width: 0; text-align: right; }
+.pastille .pt { font-size: 10px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase;
+  opacity: .82; }
+.pastille .pv { font-size: 13px; font-weight: 600; line-height: 1.25;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

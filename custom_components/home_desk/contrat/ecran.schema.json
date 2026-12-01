@@ -170,7 +170,8 @@
             "stop",
             "suivant",
             "sunny",
-            "ventilateur"
+            "ventilateur",
+            "volume"
           ]
         },
         "entite": { "$ref": "#/$defs/entite" },

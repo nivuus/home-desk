@@ -25,7 +25,8 @@ export type CardTones = {
 const TEXT_TONES = [0, 5, 10, 95, 98, 100];
 const LIGHT_TEXT_TONES = TEXT_TONES.filter((t) => t > 50);
 const QUANT_COLORS = 128;
-const MIN_CHROMA = 36;
+/** Chroma floor of a card's tone palette: a dull source still gets visible discs. */
+export const MIN_CHROMA = 36;
 const TEXT_CONTRAST_MIN = 5;
 /** Halvings of the dimming search: 2^-16 is far below one 8-bit step of the painted pixel. */
 const DIM_SEARCH_STEPS = 16;

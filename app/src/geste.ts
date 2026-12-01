@@ -58,16 +58,16 @@ import { minuteurFnParDefaut } from './minuteurs';
 const SEUIL_MM = 3;
 export const SEUIL_PX = Math.round(SEUIL_MM / 0.2646);
 
-// Fréquence maximale d'appel de service PENDANT un glissement (l'envoi final au relâchement,
-// `relacher()` ci-dessous, est TOUJOURS garanti, throttle ou pas). `pointermove` part au rythme
-// de rafraîchissement de la dalle (jusqu'à ~60/s) : envoyer un appel de service HA à cette cadence
-// saturerait Zigbee/Matter pour un simple réglage un peu rapide — la même classe de panne que
-// « SRSP - AF - dataRequest after 6000ms » déjà vue sur ce coordinateur pendant un OTA (cf.
-// CLAUDE.md du dépôt HA). Débit limité par comparaison d'horodatages, PAS par minuteur : ce
-// throttle-là n'arme lui-même aucun `setTimeout`/`setInterval` — contrainte explicite du brief,
-// prouvée par `tests/geste.test.ts` (compte de minuteurs vivants avant/après un glissement long).
-// (Le verrou par tuile ci-dessous, lui, pose un minuteur de secours distinct — cf. `DELAI_SECOURS_MS`
-// — mais un seul à la fois par geste, toujours nettoyé, jamais empilé : mêmes tests.)
+// Highest service-call rate DURING a slide (the final send on release, `relacher()` below, is
+// ALWAYS guaranteed, throttled or not). `pointermove` fires at the panel's refresh rate (up to
+// ~60/s): sending a HA service call at that rate would saturate Zigbee/Matter for a merely quick
+// adjustment — the same class of failure as « SRSP - AF - dataRequest after 6000ms », already seen
+// on this coordinator during an OTA (see the HA repository's CLAUDE.md). The rate is bounded by
+// comparing timestamps, NOT by a timer: this throttle arms no `setTimeout`/`setInterval` of its
+// own — an explicit constraint of the brief, proven by `tests/geste-robustesse.test.ts` (count of
+// live timers before/after a long slide).
+// (The per-tile lock below does set a separate fallback timer — see `DELAI_SECOURS_MS` — but only
+// one at a time per gesture, always cleared, never stacked: same tests.)
 const INTERVALLE_MIN_MS = 150;
 
 // Ronde de correction 4 (relecture de rattrapage, 2026-08-02) : filet de sécurité pour le verrou
@@ -177,12 +177,12 @@ export function createGesture(
     // interrompre (`pointercancel`, ex. un appel entrant) n'a pas le temps d'émettre quoi que ce
     // soit avant l'annulation, cf. `tests/geste.test.ts`.
     let dernierEnvoi = maintenant();
-    // Mise à jour à CHAQUE mouvement (throttlé ou non) — jamais seulement dans `envoyer()`, qui
-    // peut légitimement sauter un appel de service. Sans cette distinction, un envoi final
-    // « garanti » au relâchement pouvait renvoyer une valeur PÉRIMÉE (celle du tout début du
-    // geste, jamais mise à jour si tous les envois intermédiaires avaient été throttlés) plutôt
-    // que la dernière position réellement choisie par le doigt — piège trouvé par
-    // `tests/geste.test.ts` (« throttle... mais garantit toujours l'envoi final »).
+    // Updated on EVERY move (throttled or not) — never only in `envoyer()`, which may
+    // legitimately skip a service call. Without this distinction, the final send « guaranteed »
+    // on release could send a STALE value (the one from the very start of the gesture, never
+    // updated if every intermediate send had been throttled) instead of the last position the
+    // finger actually chose — a trap found by `tests/geste-robustesse.test.ts` (the test that
+    // throttles the calls but always guarantees the final send).
     let derniereValeur = desc.valeur;
 
     // Filet de sécurité (cf. docstring `DELAI_SECOURS_MS`) : si aucun `pointerup`/`pointercancel`

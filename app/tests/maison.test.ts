@@ -169,7 +169,7 @@ describe('rendreMaison', () => {
 
   // Ronde de correction 1 (MINEUR mais piégeux, relecteur, tâche 8) : jsdom ne calcule aucune
   // vraie mise en page (`getBoundingClientRect` y est toujours nul), donc ce budget ne peut être
-  // vérifié qu'arithmétiquement, avec les mêmes constantes que `src/styles/base.css` — pas
+  // vérifié qu'arithmétiquement, avec les mêmes constantes que `src/styles/base/views.css` — pas
   // mesuré. Les 4 constantes ci-dessous reprennent : `.tuile { height: 76px }`, `.grille { gap:
   // 10px }` (2 colonnes), `.xl { height: 62px }` (bouton Retour). `HORS_GRILLE_PX` est la somme
   // du reste de `.corps` sur cette vue (pas de bandeau ici) : padding vertical 24 (`.corps {

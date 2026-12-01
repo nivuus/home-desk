@@ -1,0 +1,49 @@
+/* Écran de nuit (tâche 8) : trois informations, aucun blanc pur — `surface-container-lowest`
+   est la surface la plus sombre de la palette. */
+.nuit { flex: 1; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; text-align: center; gap: 0;
+        background: var(--md-surface-container-lowest); }
+.nuit .hn { font-size: 92px; font-weight: 200; letter-spacing: -4px; line-height: 1;
+            color: var(--md-on-surface); opacity: .92; }
+.nuit .tn { font-size: 20px; font-weight: 500; color: var(--md-primary); margin-top: 34px; }
+.nuit .on { margin-top: 12px; font-size: 14px; font-weight: 500; color: var(--md-outline);
+            display: flex; align-items: center; gap: 8px; }
+
+/* Vue « Toute la maison » (tâche 8) : tuiles 76 px, 2 colonnes — voir le calcul de budget de
+   hauteur dans le rapport de tâche, ne pas augmenter (écran contraint à 585 px). */
+.grille { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tuile { height: 76px; border-radius: var(--sh-xl); background: var(--md-surface-container-high);
+  color: var(--md-on-surface); display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 6px; font-size: 13px; font-weight: 600;
+  /* No background transition (2026-11-07): the motion engine swaps the whole tile on a state
+     change (`data-mvt-etat`, `rendu/maison.ts`), as for `.commande`. */
+  transition: border-radius .2s var(--ressort); }
+.tuile.actif { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+/* Tuile inerte qui NOMME son absence (decision 8 de home-desk) : elle reste a
+   sa place, en retrait, et dit pourquoi elle ne fait rien. Sans elle la tuile
+   disparaissait sans un mot — cf. `absenceNommee` (`ecran.ts`). */
+.tuile.absent, .commande.absent { opacity: .55; }
+.tuile .abs { font-size: 10px; font-weight: 500; line-height: 1.1; text-align: center; }
+/* Retour tactile (couche d'état + rayon d'angle) : règles communes à .ambiance/.commande/.xl/
+   .tuile juste après le bloc « Liseré d'attention » plus haut dans ce fichier. */
+
+/* Vue « Tâches » (tâche 18) : lignes 64 px (même hauteur que .commande — au moins les 62 px
+   demandés), séparées par le même intervalle que .corps (8px). Budget de hauteur (585px, marge
+   nulle) calculé et vérifié dans tests/taches.test.ts, même patron que .grille/.tuile ci-dessus
+   (rapport de tâche 8) : ne pas changer sans revoir MAX_LIGNES_TACHES (cochage.ts) en même temps. */
+.taches-liste { display: flex; flex-direction: column; gap: 8px; }
+.taches-vide { text-align: center; padding: 20px 0; font-size: 14px; font-weight: 500;
+  color: var(--md-on-surface-variant); }
+.ligne-tache { height: 64px; border-radius: var(--sh-xl); padding: 0 15px; display: flex;
+  align-items: center; gap: 11px; background: var(--md-surface-container-high);
+  color: var(--md-on-surface); transition: background .3s, border-radius .2s var(--ressort); }
+.ligne-tache .t { font-size: 14px; font-weight: 600; line-height: 1.2; }
+.ligne-tache .s { font-size: 12px; font-weight: 500; white-space: nowrap; }
+/* Armée (premier appui, en attente de confirmation) : même registre de couleur que .alerte/
+   .hors-ligne — « ceci va changer, un second appui confirme » — jamais le vert/teal de .actif,
+   qui signifie autre chose (un appareil allumé) ailleurs dans l'app. */
+.ligne-tache.armee { background: var(--md-error-container); color: var(--md-on-error-container); }
+/* Compte-rendu de dépassement (« +N tâches ») : ton neutre, plus sombre que le repos — signale
+   « informatif, pas une tâche » sans recourir à une couleur déjà prise (erreur, actif). Jamais de
+   pointerdown dessus (cf. rendu/taches.ts) : exclue de la couche d'état plus haut dans ce fichier. */
+.ligne-tache.reste { background: var(--md-surface-container-low); color: var(--md-on-surface-variant); }
