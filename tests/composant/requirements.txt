@@ -7,7 +7,7 @@
 # homeassistant==2026.11.1). It replaces pytest-homeassistant-custom-component,
 # whose last release (0.13.375, 2026-10-25) stops at Home Assistant 2026.10.4;
 # the two must not be installed together (overlapping fixtures).
-pytest-homeassistant==2026.11.1
+pytest-homeassistant==2026.11.3
 # The new harness no longer pulls integration libraries in by itself. The
 # MQTT tests (test_aspirateurs.py) load mqtt's config flow, which imports
 # hassio: its requirement, at the version hassio's manifest pins in 2026.11.1.
