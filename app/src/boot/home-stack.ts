@@ -13,7 +13,7 @@ import { frameCard } from '../stack/collect';
 import { followStack, touchStack, RETURN_MS } from '../stack/follow';
 import { attachSwipe, SLIDE_MS, type SwipeHandlers } from '../stack/swipe';
 import type { Card } from '../stack/types';
-import { afterCardPaint } from './card-tones';
+import { afterCardPaint, afterPlainCardPaint } from './card-tones';
 import { horlogeMonotone } from './constants';
 import type { Frame } from './frame';
 import type { ScreenState } from './state';
@@ -53,7 +53,7 @@ export function afterStackPaint(s: ScreenState, f: Frame): void {
     ? ancrerProgression(sourceOf(card, f).progression, f.maintenantMs, horlogeMonotone())
     : null;
   if (frame.background.kind === 'image') afterCardPaint(s, frame.key, frame.background.url, frame.tones);
-  else s.measuredCard = null;
+  else afterPlainCardPaint(s, frame.key);
 }
 
 /** Attaches the swipe to `.pile`, never to `.carte`: `lit` rewrites the card's `style` (its

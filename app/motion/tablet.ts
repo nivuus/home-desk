@@ -68,7 +68,12 @@ export class Tablet {
       const proto = WebSocket.prototype as unknown as EventTarget;
       const dispatch = proto.dispatchEvent;
       proto.dispatchEvent = function dispatchEvent(e: Event) {
-        if (e instanceof MessageEvent && String(e.data).includes('"state_changed"')) w.__received++;
+        // A state change in either protocol: a `state_changed` event (`subscribe_events`) or a
+        // compressed change (`c`) of `subscribe_entities`.
+        if (e instanceof MessageEvent) {
+          const m = JSON.parse(String(e.data)) as { type?: string; event?: { event_type?: string; c?: unknown } };
+          if (m.type === 'event' && (m.event?.event_type === 'state_changed' || m.event?.c !== undefined)) w.__received++;
+        }
         return dispatch.call(this, e);
       };
     });

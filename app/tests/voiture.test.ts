@@ -4,13 +4,12 @@
 // (demande du propriétaire, 2026-08-03). Même patron que `tests/carte-minuteur.test.ts` : purs
 // tests de rendu (jsdom), plus un verrou CSS lu directement dans `base.css` pour le retour au
 // contact du bouton de clim.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'lit';
 import { Etat } from '../src/etat';
 import { rendreVoiture, brancherVoiture } from '../src/rendu/voiture';
 import type { Voiture } from '../src/screen-types';
+import { readBaseCss } from './base-css';
 
 const V: Voiture = {
   batterie: 'sensor.peugeot_e208_batterie_niveau',
@@ -146,7 +145,7 @@ describe('rendreVoiture — le bouton de clim', () => {
 // déclenche jamais réellement `:active`.
 describe('.vt-bouton — pas de retour au contact pendant l\'attente (.vt-attente désarme, comme .ambiance.inactif)', () => {
   function regleCss(selecteurEchappe: string): string {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     const m = css.match(new RegExp(`${selecteurEchappe}\\s*\\{([^}]*)\\}`));
     if (!m) throw new Error(`règle ${selecteurEchappe} introuvable dans base.css`);
     return m[1];
