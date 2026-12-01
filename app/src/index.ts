@@ -1,5 +1,15 @@
 import './styles/jetons.css';
-import './styles/base.css';
+// The base stylesheet, one file per concern, in its cascade order: rollup joins the imported
+// sheets in this order, so these eight files bundle exactly as the single `base.css` they came
+// from (`tests/base-css.ts` reads them back the same way). Reordering them reorders the cascade.
+import './styles/base/frame.css';
+import './styles/base/home.css';
+import './styles/base/feedback.css';
+import './styles/base/views.css';
+import './styles/base/blocks.css';
+import './styles/base/header-right.css';
+import './styles/base/motion.css';
+import './styles/base/recipe.css';
 import './styles/cards.css';
 import './styles/media.css';
 import './styles/pantry.css';

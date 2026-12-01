@@ -386,7 +386,7 @@ export const NEUTRE = [
   // purificateur en marche ou son Velux ouvert au moment du contrôle. `on` partout, jamais `off` :
   // c'est l'état où les libellés sont les plus LONGS (« En marche » contre « Arrêté », « Ouvert »
   // contre « Fermé ») et où la tuile est colorée — le pire cas des deux contrôles, pas un cas
-  // moyen. Contre-épreuve du rendu à l'arrêt : `tests/corps.test.ts`, tâche 19.
+  // moyen. Contre-épreuve du rendu à l'arrêt : `tests/corps-commandes.test.ts`, tâche 19.
   ['fan.purificateur_air', 'on'],
   ['fan.chambre_ventilateur_tour', 'on'],
   ['binary_sensor.velux_ch_ouverture', 'on'],

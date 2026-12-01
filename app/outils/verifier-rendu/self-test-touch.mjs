@@ -34,7 +34,7 @@ import { bundlerApplication } from './session.mjs';
 // bundlent en revanche `geste.ts`/`jauge.ts`/`etat.ts` TELS QUELS depuis `SRC_APP` (via esbuild,
 // déjà une dépendance de dev du projet) : c'est le vrai code défendu qui est exercé, jamais une
 // réécriture séparée qui pourrait dériver de lui sans qu'on s'en aperçoive.
-const TUILE_LARGEUR = 160;   // même convention que `tests/geste.test.ts` (fonction `tuile()`)
+const TUILE_LARGEUR = 160;   // même convention que `tests/geste-aides.ts` (fonction `tuile()`)
 const TUILE_HAUTEUR = 64;
 const TUILE_GAUCHE = 20;
 const TUILE_HAUT = 20;

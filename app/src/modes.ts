@@ -298,7 +298,7 @@ export function ordreCommandes(
 }
 
 /** Tiles of a compact row: the width the Ambiance row already splits in three or four, the label
- *  under the icon (`.commandes.compacte`, `styles/base.css`). */
+ *  under the icon (`.commandes.compacte`, `styles/base/home.css`). */
 export const TUILES_RANGEE_COMPACTE = 3;
 
 /** The places left to controls. A single row whose pinned controls and reserved tiles do not fit

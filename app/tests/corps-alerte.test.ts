@@ -8,13 +8,12 @@
 // l'appareil est actif ». Garde-fou de non-régression pour ce correctif et pour la permanence
 // de `ligneSynthese`.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render } from 'lit';
 import { Etat } from '../src/etat';
 import { ECRANS } from '../src/ecran';
 import { rendreCorps, rendreAlerte } from '../src/rendu/corps';
 import type { Alerte } from '../src/contexte';
+import { readBaseCss } from './base-css';
 
 let hote: HTMLElement;
 beforeEach(() => { hote = document.createElement('div'); document.body.appendChild(hote); });
@@ -106,14 +105,9 @@ describe('rendreAlerte / blocCentral (tâche 8 bis)', () => {
   // simple `.t`/`.v` que partagent encore `.alerte`/`.hors-ligne`/`.demain`. Sa propre cohérence
   // structurelle (avec/sans affiche) est vérifiée à part, dans `tests/carte-media.test.ts`.
   it('.alerte et .hors-ligne partagent le meme gabarit que .demain : conteneur ET structure a deux lignes', () => {
-    // `new URL('...css', import.meta.url)` (le motif utilisé dans tests/jetons.test.ts) échoue
-    // ICI : sous `@vitest-environment jsdom` (ce fichier), Vite traite ce motif comme une URL
-    // d'asset servie par son serveur de dev (`http://localhost:3000/...`) plutôt que comme une
-    // vraie URL `file:` — `readFileSync` refuse alors avec « The URL must be of scheme file ».
-    // `jetons.test.ts` n'a jamais ce problème : il tourne en environnement `node` par défaut, où
-    // Vite ne réécrit pas ce motif. `process.cwd()` (racine du projet, d'où `npm test` s'exécute
-    // toujours) contourne la réécriture en évitant `import.meta.url` entièrement.
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    // Read through `readBaseCss()` (`tests/base-css.ts`), which says why it resolves the files
+    // from `process.cwd()` and never from `import.meta.url` in a jsdom test file.
+    const css = readBaseCss();
     // `selecteur` : classes séparées par un espace, SANS le point (ex. 'demain', 'demain t').
     const regleDe = (selecteur: string) => {
       const echappe = selecteur.split(' ').map((c) => `\\.${c}`).join(' ');
@@ -148,7 +142,7 @@ describe('rendreAlerte / blocCentral (tâche 8 bis)', () => {
   // vérifiable plutôt que suggérée, dans le même esprit que le test de gabarit ci-dessus (lu
   // directement dans `base.css`, pas mesuré).
   it('.muet ne descend jamais sous le seuil global de 0,75 d opacite sur du texte', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     const m = css.match(/\.muet\s*\{([^}]*)\}/);
     if (!m) throw new Error('règle .muet introuvable dans base.css');
     const opacite = m[1].match(/opacity:\s*([\d.]+);/)?.[1];

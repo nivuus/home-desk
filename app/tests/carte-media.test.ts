@@ -14,6 +14,7 @@ import type { ToneState } from '../src/rendu/poster-sampler';
 import type { CardTones } from '../src/tones';
 import { PENDING_MS } from '../src/rendu/media-volume';
 import { POSTER_BLEED_PX, POSTER_BLUR_PX, posterFilter } from '../src/poster-filter';
+import { readBaseCss } from './base-css';
 
 const BASE: SourceResolue = {
   nom: 'Télévision', piece: 'Chambre', joue: true, active: true, allumee: true,
@@ -240,7 +241,7 @@ describe('media card — poster tones', () => {
   });
 
   it('every .media rule left base.css', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8')
+    const css = readBaseCss()
       .replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).not.toMatch(/\.media[\s.:,{-]/);
   });

@@ -8,13 +8,12 @@
 // l'appareil est actif ». Garde-fou de non-régression pour ce correctif et pour la permanence
 // de `ligneSynthese`.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render } from 'lit';
 import { Etat } from '../src/etat';
 import { ECRANS } from '../src/ecran';
 import { rendreCorps } from '../src/rendu/corps';
 import { ev } from './corps-aides';
+import { readBaseCss } from './base-css';
 
 let hote: HTMLElement;
 beforeEach(() => { hote = document.createElement('div'); document.body.appendChild(hote); });
@@ -317,7 +316,7 @@ describe('tâche 19 — étiquette, couleur et retour au doigt des nouvelles com
   });
 
   it('base.css désarme réellement le retour au doigt d\'une commande inerte', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     // `content: none` supprime la génération même de la boîte `::after` (jamais seulement son
     // opacité), même patron que `.ambiance.inactif` et `.vt-bouton.vt-attente`.
     expect(css).toMatch(/\.commande\.inerte::after\s*\{\s*content:\s*none;\s*\}/);

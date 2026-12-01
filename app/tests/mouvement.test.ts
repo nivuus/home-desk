@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { niveauDemande } from '../src/mouvement';
+import { readBaseCss } from './base-css';
 
 describe('niveauDemande', () => {
   it('rend « complet » quand rien ne le contredit', () => {
@@ -48,7 +47,7 @@ describe('niveauDemande', () => {
 // par erreur), c'est CETTE assertion qui doit rougir, avant même qu'un vrai Chromium soit lancé.
 describe('CSS — le retour au contact reste instantané (tâche 8 : plus de niveaux mvt-* en CSS)', () => {
   it('.commande ne déclare de transition CSS sur transform ni au repos ni au contact', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     // La règle de base de `.commande` (`height: 64px`, tout en haut du fichier, jamais scopée par
     // un niveau de mouvement depuis cette tâche) : c'est elle qui porte la seule transition CSS
     // que ce sélecteur ait jamais eu besoin (`background`/`border-radius`).
@@ -78,7 +77,7 @@ describe('CSS — le retour au contact reste instantané (tâche 8 : plus de niv
 // échoué. `.nuit` en est absente à dessein — `comparer()` (`diff.ts`) refuse de traverser vers ou
 // depuis l'écran de nuit.
 describe('CSS — toute racine de vue qui traverse est OPAQUE', () => {
-  const css = () => readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+  const css = () => readBaseCss();
 
   // `.ecran` : l'accueil (bandeau + corps), `.corps` : « Toute la maison », « Tâches », recette,
   // `.mn-reglage` : le réglage de minuteur.

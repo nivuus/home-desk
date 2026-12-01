@@ -8,8 +8,7 @@
 // l'appareil est actif ». Garde-fou de non-régression pour ce correctif et pour la permanence
 // de `ligneSynthese`.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readBaseCss } from './base-css';
 
 // Tâche 18 — LE CADRE DOIT AVOIR UNE HAUTEUR DANS LE MOTEUR DES TROIS TABLETTES, PAS DU SEUL
 // BUREAU. Relevé en lecture seule sur l'API Fully (`?cmd=deviceInfo`, 2026-08-03) : cuisine et
@@ -43,14 +42,14 @@ describe('hauteur du cadre #app (tache 18)', () => {
     .pop();
 
   it('#app garde une hauteur dans un moteur qui ignore dvh', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     const hauteur = hauteurSurvivante(regleDe(css, '#app'));
     expect(hauteur, '#app doit déclarer une hauteur sans unité de viewport dynamique, '
       + 'sinon elle retombe à `auto` sur la cuisine et le salon').toBeDefined();
   });
 
   it('une hauteur de #app en pourcentage est bien resoluble : html et body la portent aussi', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     const hauteur = hauteurSurvivante(regleDe(css, '#app'));
     if (!hauteur?.endsWith('%')) return;   // un jour en unité absolue : rien à chaîner
     // Un pourcentage se résout contre le bloc conteneur ; si `html`/`body` n'ont pas de hauteur

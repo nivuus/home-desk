@@ -149,7 +149,7 @@
 
    NE JAMAIS RETIRER `height: 100%` DE `html, body` : `#app` en dépend. Un pourcentage dont
    l'ancêtre n'a pas de hauteur définie retombe sur `auto`, c'est-à-dire exactement le défaut
-   ci-dessus, et tout aussi silencieusement. Deux filets le tiennent : `tests/corps.test.ts`
+   ci-dessus, et tout aussi silencieusement. Deux filets le tiennent : `tests/corps-cadre.test.ts`
    (« hauteur du cadre #app ») lit cette chaîne dans ce fichier, et `outils/verifier-rendu.mjs`
    la mesure dans un vrai moteur de rendu, `dvh` simulé absent (`autoTestCadre`, et la passe
    « Cadre en moteur SANS `dvh` » sur les pages réelles). */
@@ -295,7 +295,7 @@ body {
    maintenant porté explicitement par le bandeau `.hors-ligne` (écran normal), par le remplacement
    de la température/serrure (écran de nuit, `rendu/nuit.ts`) et par l'étiquette de la vue
    « Toute la maison » (`rendu/maison.ts`) — `.muet` n'est plus le seul porteur de l'information,
-   juste un renfort ambiant. Seuil vérifié par `tests/corps.test.ts`. */
+   juste un renfort ambiant. Seuil vérifié par `tests/corps-alerte.test.ts`. */
 .muet { opacity: .75; transition: opacity .3s; }
 
 .etiquette { font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase;
@@ -388,7 +388,7 @@ body {
    ligne, quand .demain/.media en portent deux) — la hauteur RÉELLE différait, même si rien ne le
    prouvait dans les tests (jsdom ne calcule aucune vraie mise en page) ni à l'écran (.xl absorbe
    l'écart via `margin-top: auto`). .alerte reprend maintenant .t/.v à l'identique de .demain/
-   .media, vérifié par tests/corps.test.ts (comparaison des règles CSS ET de la structure DOM
+   .media, vérifié par tests/corps-alerte.test.ts (comparaison des règles CSS ET de la structure DOM
    rendue), pas seulement supposé. */
 .alerte { background: var(--md-error-container); color: var(--md-on-error-container);
   border-radius: var(--sh-xl); padding: 11px 16px; display: flex; align-items: center; gap: 13px; }
