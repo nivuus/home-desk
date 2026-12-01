@@ -25,14 +25,14 @@ export type TuileMinuteur = (dansGrille: boolean) => TemplateResult;
  *  (Tâche 6, 2026-08-02 : `mediaEnCours`/`rendreMedia`, mentionnés à l'origine ici, ont disparu —
  *  la résolution par source, `media.ts`, et la carte média, `rendu/media.ts`, les remplacent.)
  *
- *  Tâche 9, correction 1 (coordinateur, 2026-08-02) : « Demain » a disparu de `rendreCorps` —
- *  `.demain` n'y est plus jamais rendu, seul `base.css` garde encore la règle CSS comme gabarit de
- *  référence (`.t`/`.v`) pour `.alerte`/`.hors-ligne`, cf. le test de gabarit dans
- *  `tests/corps.test.ts`. La pastille du bandeau (`agenda.ts` → `pastilleBandeau`, tâche 8) est
- *  désormais seule propriétaire du texte « Demain » (même `phraseDemain`, même donnée) : sans ce
- *  retrait, une fois la tâche 12 câblée, « Demain — 35° et de la pluie » se serait affiché deux
- *  fois sur la même tablette (bandeau ET corps) dès que rien de particulier ne se passe — c'est-
- *  à-dire dans le cas le plus courant — ce que le projet interdit.
+ *  Task 9, correction 1 (coordinator, 2026-08-02): « Demain » left `rendreCorps` — `.demain` is
+ *  never rendered there any more; only `base.css` still keeps its CSS rule as the reference
+ *  template (`.t`/`.v`) for `.alerte`/`.hors-ligne`, see the template test in
+ *  `tests/corps-alerte.test.ts`. The band's badge (`agenda.ts` → `pastilleBandeau`, task 8) is
+ *  now the sole owner of the « Demain » text (same `phraseDemain`, same data): without this
+ *  removal, once task 12 was wired, « Demain — 35° et de la pluie » would have shown twice on
+ *  the same tablet (band AND body) whenever nothing in particular is happening — that is, in the
+ *  most common case — which the project forbids.
  *
  *  Ronde de correction 1 : « même gabarit » veut dire même STRUCTURE, pas seulement même
  *  conteneur (padding/`border-radius`) — la version initiale rendait `a.texte` dans un `<span>`

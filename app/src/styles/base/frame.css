@@ -73,7 +73,7 @@
 
    NE JAMAIS RETIRER `height: 100%` DE `html, body` : `#app` en dépend. Un pourcentage dont
    l'ancêtre n'a pas de hauteur définie retombe sur `auto`, c'est-à-dire exactement le défaut
-   ci-dessus, et tout aussi silencieusement. Deux filets le tiennent : `tests/corps.test.ts`
+   ci-dessus, et tout aussi silencieusement. Deux filets le tiennent : `tests/corps-cadre.test.ts`
    (« hauteur du cadre #app ») lit cette chaîne dans ce fichier, et `outils/verifier-rendu.mjs`
    la mesure dans un vrai moteur de rendu, `dvh` simulé absent (`autoTestCadre`, et la passe
    « Cadre en moteur SANS `dvh` » sur les pages réelles). */
@@ -219,5 +219,5 @@ body {
    maintenant porté explicitement par le bandeau `.hors-ligne` (écran normal), par le remplacement
    de la température/serrure (écran de nuit, `rendu/nuit.ts`) et par l'étiquette de la vue
    « Toute la maison » (`rendu/maison.ts`) — `.muet` n'est plus le seul porteur de l'information,
-   juste un renfort ambiant. Seuil vérifié par `tests/corps.test.ts`. */
+   juste un renfort ambiant. Seuil vérifié par `tests/corps-alerte.test.ts`. */
 .muet { opacity: .75; transition: opacity .3s; }

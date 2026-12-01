@@ -88,7 +88,7 @@
    ligne, quand .demain/.media en portent deux) — la hauteur RÉELLE différait, même si rien ne le
    prouvait dans les tests (jsdom ne calcule aucune vraie mise en page) ni à l'écran (.xl absorbe
    l'écart via `margin-top: auto`). .alerte reprend maintenant .t/.v à l'identique de .demain/
-   .media, vérifié par tests/corps.test.ts (comparaison des règles CSS ET de la structure DOM
+   .media, vérifié par tests/corps-alerte.test.ts (comparaison des règles CSS ET de la structure DOM
    rendue), pas seulement supposé. */
 .alerte { background: var(--md-error-container); color: var(--md-on-error-container);
   border-radius: var(--sh-xl); padding: 11px 16px; display: flex; align-items: center; gap: 13px; }
