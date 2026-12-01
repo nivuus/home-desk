@@ -21,7 +21,8 @@
   fasse en **un seul `replace_tree()` atomique**. `www/wallpanel/` est relu par trois
   clients qui rechargent tout seuls : deux gestes de dépôt y ouvriraient une
   fenêtre.
-- **Le hook n'écrit jamais dans `configuration.yaml`**, il signale deux lignes.
+- **Le hook n'écrit jamais dans `configuration.yaml`**, il signale trois lignes
+  (`vignette:`, `youtube_miniature:`, `packages:`).
   Règle posée par le `PRESERVED` de `home-manager` et reprise par `home-stock`.
 - **Pas de hook `activate`.** Le tri topologique ordonne les `install`, **pas**
   les unités `nivuus-package-activate@*` — elles vivent toutes dans
@@ -68,6 +69,11 @@
   `vignette` qui exige une ligne que le hook signale sans l'écrire. Le hook ne
   signale donc RIEN pour lui : un message qui réclame un geste inutile est un
   bouton mort en prose. Il dépose l'arbre, et c'est tout.
+- **`custom_components/youtube_miniature/` est un composant à part, pas une
+  partie de `home_desk`.** Son prérequis `yt-dlp` (manifeste) peut échouer à
+  l'installation : seul ce composant tombe alors, jamais la configuration des
+  écrans. `yt_dlp` est importé dans `search.lookup`, jamais au niveau module ;
+  les tests ne touchent pas le réseau et le venv n'a pas `yt_dlp`.
 
 ## Dette rayée — les 49 ordres de zones
 
@@ -96,7 +102,7 @@ elle reste, inerte, et affiche son libellé. Cinq endroits le respectent, et
 | `rendu/tile.ts:174` | l'étiquette, appelée **inconditionnellement** depuis (sortie de `corps.ts` le 2026-09-28, avec toute la tuile) |
 | `rendu/maison.ts:129` | la tuile « Scanner », qui vit dans `extrasMaison` et n'est **pas** rendue par `corps.ts` |
 
-`interaction.ts` rend l'appui inerte, et `base.css` retire le retour tactile
+`interaction.ts` rend l'appui inerte, et `styles/base/views.css` retire le retour tactile
 (`.absent`) : une tuile qui accuse réception d'une action qui n'a pas lieu est
 le « bouton mort » que ce projet s'interdit.
 
@@ -135,7 +141,7 @@ rien d'autre. **Cette règle est restreinte à `make test`** (décision 8 de
 la spec `docs/superpowers/specs/2026-09-12-config-ecrans-depuis-ha-design.md`),
 pas supprimée : `custom_components/home_desk/` a apporté une **troisième**
 suite, `make test-composant` (`tests/composant/`), qui **est** pytest et
-tire `pytest-homeassistant-custom-component` (Home Assistant complet) —
+tire `pytest-homeassistant` (full Home Assistant; successor of pytest-homeassistant-custom-component) —
 nécessaire pour tester un composant HA, impossible en scripts autonomes.
 La suite vitest de l'application garde sa propre cible, `make test-app`.
 Relevé en relecture finale de branche : cette règle disait encore
@@ -224,10 +230,17 @@ suivantes par une convention de dépôt, sans filet automatique :
   Exemple `maison.appareils` (validé par `make test-composant`) :
   `docs/claude/pile-de-cartes-appareils.example.yaml`.
 - **Teintes de la carte média** : `app/src/tones.ts`,
-  `app/src/rendu/poster-sampler.ts`, `app/src/boot/card-tones.ts`; flou et
+  `app/src/rendu/poster-sampler.ts`, `app/src/boot/card-tones.ts` ; sans
+  pochette, teinte de l'application (`app/src/app-tints.ts`, mêmes règles via
+  `tonesOver`, choix du fond : `mediaBackground` dans `app/src/rendu/media.ts`) ; flou et
   assombrissement de la pochette : `app/src/poster-filter.ts` (une seule
   définition pour le calque et l'échantillonneur, jamais dans une feuille de
   style) ; contrôle de rendu `app/outils/verifier-carte-media.mjs`.
+- **Media card UX** (spec `docs/superpowers/specs/2026-11-30-carte-media-ux-design.md`):
+  relative slide primitive `app/src/stack/slide-bar.ts`, volume bar
+  `app/src/rendu/media-volume.ts`, seek bar `app/src/rendu/media-progress.ts` (both 44 px
+  touch bands, checked by `verifier-rendu.mjs`); YouTube thumbnail from title and channel via
+  `custom_components/youtube_miniature/` and `app/src/youtube-thumb.ts`.
 
 ## Dettes connues du composant, reportées au 3b/3c
 

@@ -40,6 +40,10 @@ porte est épinglée, pourquoi un mode existe) vivent dans `.storage`, hors de
 git. Deux services les font voyager vers un fichier versionnable,
 `config/home_desk_ecrans.yaml` :
 
+Both services are admin-only: they write (the file, or every screen and the
+house), so a non-admin user, the tablets' account included, is refused.
+Automations and scripts, which call without a user, still run them.
+
 - **`home_desk.exporter`** écrit tous les écrans actuels dans ce fichier —
   les `note` y redeviennent des **commentaires** (`# ...`), jamais des
   champs : un `note: "..."` au milieu des données serait une chaîne de
@@ -110,7 +114,7 @@ d'actions ne le trouvera pas.
 4. **Un aller-retour réseau s'ajoute au démarrage** (les deux commandes
    websocket), là où le bundle affichait immédiatement.
 5. **Une dépendance de test lourde entre**
-   (`pytest-homeassistant-custom-component`), qui épingle une version de
+   (`pytest-homeassistant`, published from home-assistant/core), qui épingle une version de
    HA et qu'il faudra suivre — voir `make test-composant` ci-dessous.
 
 ## Installation
@@ -125,9 +129,11 @@ répertoire inexistant.
 |---|---|---|
 | `dist/` | `www/wallpanel/` | remplacement d'arbre |
 | `custom_components/vignette/` | `custom_components/vignette/` | remplacement d'arbre |
+| `custom_components/home_desk/` | `custom_components/home_desk/` | remplacement d'arbre |
+| `custom_components/youtube_miniature/` | `custom_components/youtube_miniature/` | remplacement d'arbre |
 | `packages/home_desk.yaml` | `packages/home_desk.yaml` | copie de fichier |
 
-### Trois gestes qui restent à l'opérateur
+### Quatre gestes qui restent à l'opérateur
 
 Le hook n'écrit **jamais** dans `configuration.yaml` : il signale, vous ajoutez.
 
@@ -135,11 +141,15 @@ Le hook n'écrit **jamais** dans `configuration.yaml` : il signale, vous ajoutez
    affiches de média arrivent en pleine résolution : une affiche 2000×3000
    occupe ~23 Mo décodée et **tue la WebView des Fire 7** (4 morts en 48 s
    mesurées ; 0 à 400×600).
-2. **`packages: !include_dir_named packages`** sous `homeassistant:`. Sans
+2. **`youtube_miniature:`** en premier niveau de `configuration.yaml`. Sans
+   elle, une vidéo YouTube castée n'a pas de miniature sur la carte média :
+   la carte garde la teinte de l'application. Composant séparé de
+   `home_desk` : si son prérequis `yt-dlp` ne s'installe pas, seul lui tombe.
+3. **`packages: !include_dir_named packages`** sous `homeassistant:`. Sans
    elle, `packages/home_desk.yaml` est déposé mais jamais chargé, et les trois
    écrans restent **sans luminosité adaptative, sans garde thermique et sans
    thème jour/nuit**. La même ligne sert au fragment d'intents de `home-stock`.
-3. **Vérifier la `startUrl` des trois tablettes** dans Fully Kiosk : elle doit
+4. **Vérifier la `startUrl` des trois tablettes** dans Fully Kiosk : elle doit
    pointer sur `/local/wallpanel/<piece>.html`.
 
 ## Dépendances d'exécution

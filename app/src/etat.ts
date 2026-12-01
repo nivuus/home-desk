@@ -3,9 +3,10 @@ import type { EvenementEtat } from './connexion';
 export type Entite = {
   etat: string;
   attributs: Record<string, unknown>;
-  /** Horodaté par nous : les événements `state_changed` portent `last_changed` hors des
-   *  attributs, et `get_states` ne le donne pas dans la même forme. La tâche 8 bis en a
-   *  besoin pour savoir depuis quand la maison ne bouge plus. */
+  /** When the state last changed, in ms: Home Assistant's `last_changed`, which both
+   *  `get_states` and `state_changed` carry on every state object (outside the attributes). The
+   *  reception time stands in for it only when it is missing — a state made up by the page.
+   *  Task 8 bis needs it to know since when the house has stopped moving. */
   changeLe: number;
   optimisteDepuis?: number;
 };
@@ -18,18 +19,98 @@ export class Etat {
 
   surMaj(cb: () => void) { this.rappels.push(cb); }
 
+  /** Every entity id any code has ever asked this object about, paints or not. The connection
+   *  subscribes to these and to nothing else (`Connexion.followEntities`, wired in
+   *  `boot/wiring.ts`): the set is derived from what the screen actually reads, never from a
+   *  second list kept by hand. It only grows: a branch that stops reading an entity may read it
+   *  again, and following a few more entities costs less than a new subscription each time.
+   *
+   *  A branch that reads an entity only once another one has a value (the car's air conditioning
+   *  once the car is known) asks for it at that moment; the subscription catches up within the
+   *  same task (`newlyRequested`) and the state arrives with its own repaint. */
+  private requested = new Set<string>();
+  private newlyRequested: string[] = [];
+  private requestCallbacks: ((ids: string[]) => void)[] = [];
+
+  /** Called with the ids asked for for the first time, at most once per task. */
+  onRequest(cb: (ids: string[]) => void) {
+    this.requestCallbacks.push(cb);
+    if (this.requested.size > 0) cb([...this.requested]);
+  }
+
+  /** Asks for entities no paint may read but a reaction to their changes needs (`boot/wiring.ts`
+   *  reloads the maintenance tasks and resumes a recipe on a pushed state). */
+  follow(...ids: string[]) { for (const id of ids) this.noterLecture(id); }
+
+  /** The entity ids asked for so far. */
+  requestedEntities(): string[] { return [...this.requested]; }
+
+  /** The entity ids the last COMPLETE paint read, or `null` when unknown (no paint yet, or the
+   *  last one threw): then every change notifies.
+   *
+   *  The connection follows every entity the screen ever asked about (`requested`), and each
+   *  applied state used to schedule a full repaint. Which entities a screen shows is decided by its
+   *  renderers — the screen configuration, the house, the card detectors, the named constants —
+   *  and every one of them reads through this object. Recording those reads derives the set from
+   *  what the renderers actually read, never from a second list kept by hand: an entity a paint
+   *  did not read cannot change that paint, and a branch that would read it is taken only after
+   *  an entity the paint DID read has changed. */
+  private lusParLaPeinture: Set<string> | null = null;
+  private lectureEnCours: Set<string> | null = null;
+
+  /** Runs `peindre`, recording every entity it reads (see `lusParLaPeinture`). */
+  suivreLectures(peindre: () => void): void {
+    const lus = new Set<string>();
+    this.lectureEnCours = lus;
+    let complete = false;
+    try {
+      peindre();
+      complete = true;
+    } finally {
+      this.lectureEnCours = null;
+      this.lusParLaPeinture = complete ? lus : null;
+    }
+  }
+
+  private noterLecture(id: string) {
+    this.lectureEnCours?.add(id);
+    if (this.requested.has(id)) return;
+    this.requested.add(id);
+    if (this.newlyRequested.push(id) > 1) return;
+    queueMicrotask(() => {
+      const ids = this.newlyRequested;
+      this.newlyRequested = [];
+      for (const cb of this.requestCallbacks) cb(ids);
+    });
+  }
+
+  /** Would a change of this entity change what is painted? */
+  private estPeinte(id: string): boolean {
+    return this.lusParLaPeinture === null || this.lusParLaPeinture.has(id);
+  }
+
   /** Un état venu de HA fait autorité : il écrase toujours un état optimiste. */
   appliquer(e: EvenementEtat) {
+    if (e.removed) {
+      // Gone from Home Assistant: absent, as if it had never been known (`isPresent`).
+      if (this.entites.delete(e.entity_id) && this.estPeinte(e.entity_id)) this.notifier();
+      return;
+    }
     const avant = this.entites.get(e.entity_id);
     // On ne réhorodate que si l'état a réellement changé : un rafraîchissement massif
     // (get_states après reconnexion) ne doit pas faire croire que la maison vient de bouger.
     const changeLe = avant && avant.etat === e.state && avant.optimisteDepuis === undefined
       ? avant.changeLe : Date.now();
-    this.entites.set(e.entity_id, { etat: e.state, attributs: e.attributes, changeLe });
-    this.notifier();
+    // Home Assistant's own time wins; the reception time above only stands in when it is absent.
+    const reported = e.last_changed === undefined ? NaN : Date.parse(e.last_changed);
+    this.entites.set(e.entity_id, {
+      etat: e.state, attributs: e.attributes, changeLe: Number.isFinite(reported) ? reported : changeLe,
+    });
+    if (this.estPeinte(e.entity_id)) this.notifier();
   }
 
   optimiste(id: string, etat: string) {
+    this.noterLecture(id);
     const a = this.entites.get(id);
     this.entites.set(id, {
       etat, attributs: a?.attributs ?? {}, changeLe: a?.changeLe ?? Date.now(),
@@ -39,15 +120,17 @@ export class Etat {
   }
 
   confirme(id: string): boolean {
+    this.noterLecture(id);
     const e = this.entites.get(id);
     return e ? e.optimisteDepuis === undefined : false;
   }
 
-  lire(id: string): Entite | undefined { return this.entites.get(id); }
+  lire(id: string): Entite | undefined { this.noterLecture(id); return this.entites.get(id); }
 
   /** Une entité absente ou muette n'est jamais rendue : sa tuile est masquée plutôt que de
    *  faire échouer l'écran entier. */
   estUtilisable(id: string): boolean {
+    this.noterLecture(id);
     const e = this.entites.get(id);
     return e !== undefined && !INUTILISABLES.has(e.etat);
   }
@@ -61,6 +144,7 @@ export class Etat {
    *  integration, and saying so of an installed one is a false diagnosis (production gate of
    *  2026-09-28, defect A: "Garde-manger non installé" with `home_stock` loaded). */
   isPresent(id: string): boolean {
+    this.noterLecture(id);
     const e = this.entites.get(id);
     return e !== undefined && e.etat !== 'unavailable';
   }

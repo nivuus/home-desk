@@ -2,8 +2,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'lit';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   tuileMinuteur, brancherMinuteur, writeTime, rendreReglageMinuteur, type ActionsMinuteur,
 } from '../src/rendu/minuteur';
@@ -11,6 +9,7 @@ import type { VueMinuteur } from '../src/minuteur';
 import { frame as timerFrame } from '../src/cards/timer';
 import { renderCardFrame } from '../src/rendu/card-frame';
 import { frameWith, screenWith } from './card-aides';
+import { readBaseCss } from './base-css';
 
 function actions(): ActionsMinuteur & Record<string, ReturnType<typeof vi.fn>> {
   return {
@@ -102,7 +101,7 @@ describe('rendreReglageMinuteur', () => {
 
   it('shows the duration in minutes and the four steps', () => {
     const el = rendre(rendreReglageMinuteur(7, null, ETIQUETTES));
-    expect(el.querySelector('.mn-duree')!.textContent).toContain('7 min');
+    expect(el.querySelector('.mn-duree')!.textContent).toContain('7\u00a0min');
     for (const action of ['moins', 'moins1', 'plus1', 'plus']) {
       el.querySelector<HTMLElement>(`[data-action="${action}"]`)!
         .dispatchEvent(new Event('pointerdown'));
@@ -195,7 +194,7 @@ describe('writeTime', () => {
 // contrôle se fait en lisant `base.css`, comme les tests de gabarit CSS de `tests/corps.test.ts`.
 describe('.ambiance.inactif — aucun accusé de réception au contact (tuile minuteur saturée)', () => {
   function regleCss(selecteurEchappe: string): string {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     const m = css.match(new RegExp(`${selecteurEchappe}\\s*\\{([^}]*)\\}`));
     if (!m) throw new Error(`règle ${selecteurEchappe} introuvable dans base.css`);
     return m[1];
@@ -225,7 +224,7 @@ describe('.ambiance.inactif — aucun accusé de réception au contact (tuile mi
 // directe de `base.css` que ci-dessus (jsdom ne déclenche jamais réellement `:active`).
 describe('.mn-etiquette — retour au contact au doigt (l\'étiquette agit, contrairement à la tuile saturée)', () => {
   function regleCss(selecteurEchappe: string): string {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     const m = css.match(new RegExp(`${selecteurEchappe}\\s*\\{([^}]*)\\}`));
     if (!m) throw new Error(`règle ${selecteurEchappe} introuvable dans base.css`);
     return m[1];

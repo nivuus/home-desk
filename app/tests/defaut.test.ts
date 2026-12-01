@@ -17,9 +17,10 @@ let hote: HTMLElement;
 beforeEach(() => { hote = document.createElement('div'); document.body.appendChild(hote); });
 
 describe('rendreProchainRdv', () => {
-  // Local wall-clock times, no offset: the card shows the hour in the tablet's own time zone,
-  // so a fixed offset here would only pass on a machine set to that offset.
-  const maintenant = new Date('2026-08-03T14:00:00');
+  // Wall-clock times of the tablet, in whatever zone the suite runs: the block shows an event at
+  // the tablet's local hour, so the instants are written without an offset (local time), never
+  // as Paris instants that read "16:30" only when the machine is in Paris.
+  const maintenant = new Date(2026, 7, 3, 14, 0);
 
   it('rend undefined sans aucun événement', () => {
     expect(rendreProchainRdv([], maintenant)).toBeUndefined();

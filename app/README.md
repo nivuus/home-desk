@@ -53,7 +53,7 @@ de libre.
 | `src/contexte.ts` | moment du jour (nuit 23 h–5 h), alertes |
 | `src/demarrage.ts` | les deux points d'entrée (`startScreen`, `startWithScreen`) et leurs boucles de reprise |
 | `src/boot/` | un écran monté, découpé le 2026-09-28 : `state.ts` (état partagé), `wiring.ts` (souscriptions, gestes, retour auto après inactivité), `controls.ts`, `loaders.ts` (tâches, météo, agenda), `recipe.ts`, `timers.ts`, `draw.ts` + `frame.ts`/`subviews.ts`/`home.ts` (le dessin), `test-hooks.ts` (`?essai=1`) |
-| `src/styles/` | `base.css` + `jetons.css` (généré, Material 3 Expressive) |
+| `src/styles/` | `base/` (la feuille de base, un fichier par sujet, importés dans l'ordre de la cascade par `src/index.ts`), `jetons.css` (généré, Material 3 Expressive), puis un fichier par famille de cartes |
 
 ## Commandes
 
