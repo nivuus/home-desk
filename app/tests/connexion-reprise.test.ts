@@ -40,8 +40,10 @@ function monter() {
   return { cx, page };
 }
 
-const etat = (entity_id: string, state: string) => ({
-  type: 'event', id: 1, event: { data: { new_state: { entity_id, state, attributes: {} } } },
+/** A change as `subscribe_entities` sends it, on the subscription the socket opened. */
+const etat = (ws: Ws, entity_id: string, state: string) => ({
+  type: 'event', id: ws.envoyes.find((m) => m.type === 'subscribe_entities').id,
+  event: { c: { [entity_id]: { '+': { s: state } } } },
 });
 
 describe('Connexion — waking up after the screen was off', () => {
@@ -62,13 +64,16 @@ describe('Connexion — waking up after the screen was off', () => {
     const { cx, page } = monter();
     const recus: string[] = [];
     cx.surChangement((e) => recus.push(`${e.entity_id}=${e.state}`));
+    cx.followEntities(['sensor.steps']);
     await cx.connecter();
     const ancienne = Ws.toutes[0];
+    ancienne.recevoir({ type: 'auth_required' });
+    ancienne.recevoir({ type: 'auth_ok' });
     page.basculer('hidden');
     page.basculer('visible');
 
     // The browser may still deliver what it queued for the abandoned socket, and close it late.
-    ancienne.recevoir(etat('sensor.steps', '1426'));
+    ancienne.recevoir(etat(ancienne, 'sensor.steps', '1426'));
     ancienne.onclose?.();
 
     expect(recus).toEqual([]);
@@ -78,6 +83,7 @@ describe('Connexion — waking up after the screen was off', () => {
 
   it('asks the new socket for the whole current state once authenticated', async () => {
     const { cx, page } = monter();
+    cx.followEntities(['sensor.steps']);
     await cx.connecter();
     page.basculer('hidden');
     page.basculer('visible');
@@ -87,7 +93,9 @@ describe('Connexion — waking up after the screen was off', () => {
     neuve.recevoir({ type: 'auth_required' });
     neuve.recevoir({ type: 'auth_ok' });
 
-    expect(neuve.envoyes.map((m) => m.type)).toEqual(['auth', 'subscribe_events', 'get_states']);
+    // `subscribe_entities` answers first with the complete picture of the followed entities.
+    expect(neuve.envoyes.map((m) => m.type)).toEqual(['auth', 'subscribe_entities']);
+    expect(neuve.envoyes[1].entity_ids).toEqual(['sensor.steps']);
   });
 
   it('does nothing before the first connection: start-up owns that socket', () => {

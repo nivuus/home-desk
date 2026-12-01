@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Le hook depose trois choses, et n'abime rien de ce qu'il partage.
+"""Le hook depose ses artefacts, et n'abime rien de ce qu'il partage.
 
 LE TEST LE PLUS IMPORTANT DE CE FICHIER est celui des occupants intacts.
 `config/www/` porte douze occupants mesures le 2026-09-05 (community de HACS,
@@ -61,9 +61,9 @@ with tempfile.TemporaryDirectory() as root:
     check("refus sans socle: rien de cree",
           (pathlib.Path(root) / CONFIG_REL).exists(), False)
 
-# --- 2. Il depose les quatre artefacts aux bons chemins ---------------------
+# --- 2. Il depose les artefacts aux bons chemins ---------------------
 with tempfile.TemporaryDirectory() as root:
-    config = socle(root, "vignette:\npackages: !include_dir_named packages\n")
+    config = socle(root, "vignette:\nyoutube_miniature:\npackages: !include_dir_named packages\n")
     r = lancer(root)
     check("depot: code", r.returncode, 0)
     check("bundle", (config / "www" / "wallpanel" / "wallpanel.js").is_file(), True)
@@ -75,6 +75,8 @@ with tempfile.TemporaryDirectory() as root:
     check("fragment", (config / "packages" / "home_desk.yaml").is_file(), True)
     check("composant home_desk", (config / "custom_components" / "home_desk"
                                   / "manifest.json").is_file(), True)
+    check("composant youtube_miniature", (config / "custom_components" / "youtube_miniature"
+                                         / "manifest.json").is_file(), True)
     check("composant home_desk: const", (config / "custom_components" / "home_desk"
                                          / "const.py").is_file(), True)
 
@@ -99,7 +101,7 @@ with tempfile.TemporaryDirectory() as root:
     lancer(root)
     check("fichier obsolete retire", perime.exists(), False)
 
-    # --- 6. Silence quand les deux lignes sont declarees -------------------
+    # --- 6. Silence quand les trois lignes sont declarees -------------------
     sortie = lancer(root).stdout
     # The hook's only `vignette:` output is the signal itself (it quotes
     # VIGNETTE_DECLARATION): when the key is declared, the word must not appear.
@@ -107,8 +109,10 @@ with tempfile.TemporaryDirectory() as root:
         failures.append("signale `vignette:` alors qu'elle est declaree")
     if "include_dir_named" in sortie:
         failures.append("signale `packages:` alors qu'elle est declaree")
+    if "youtube_miniature:" in sortie:
+        failures.append("reports `youtube_miniature:` although it is declared")
 
-# --- 7. Il SIGNALE les deux lignes manquantes, sans les ecrire -------------
+# --- 7. Il SIGNALE les trois lignes manquantes, sans les ecrire -------------
 with tempfile.TemporaryDirectory() as root:
     config = socle(root, "homeassistant:\n  name: Maison\n")
     r = lancer(root)
@@ -117,6 +121,8 @@ with tempfile.TemporaryDirectory() as root:
         failures.append("ne signale pas la ligne `vignette:` manquante")
     if "packages: !include_dir_named packages" not in r.stdout:
         failures.append("ne signale pas la ligne `packages:` manquante")
+    if "youtube_miniature:" not in r.stdout:
+        failures.append("does not report the missing `youtube_miniature:` line")
     check("configuration.yaml NON reecrit",
           (config / "configuration.yaml").read_text(encoding="utf-8"),
           "homeassistant:\n  name: Maison\n")
@@ -127,15 +133,26 @@ with tempfile.TemporaryDirectory() as root:
 
 # --- 8. Une declaration vers un AUTRE repertoire ne compte pas -------------
 with tempfile.TemporaryDirectory() as root:
-    config = socle(root, "vignette:\npackages: !include_dir_named ailleurs\n")
+    config = socle(root, "vignette:\nyoutube_miniature:\npackages: !include_dir_named ailleurs\n")
     r = lancer(root)
     if "packages: !include_dir_named packages" not in r.stdout:
         failures.append("ne signale pas une declaration qui vise un AUTRE "
                         "repertoire que celui ou le fragment est depose")
 
+# --- 8b. An INDENTED `youtube_miniature:` belongs to another block -------
+with tempfile.TemporaryDirectory() as root:
+    config = socle(root, "vignette:\nautre:\n  youtube_miniature:\n"
+                         "packages: !include_dir_named packages\n")
+    r = lancer(root)
+    if "youtube_miniature:" not in r.stdout:
+        failures.append("treats an indented `youtube_miniature:` as declared")
+    check("youtube_miniature tree deployed even when not declared",
+          (config / "custom_components" / "youtube_miniature"
+           / "__init__.py").is_file(), True)
+
 # --- 9. Deux executions concurrentes ne s'entrelacent pas ------------------
 with tempfile.TemporaryDirectory() as root:
-    config = socle(root, "vignette:\npackages: !include_dir_named packages\n")
+    config = socle(root, "vignette:\nyoutube_miniature:\npackages: !include_dir_named packages\n")
     resultats = []
     fils = [threading.Thread(target=lambda: resultats.append(lancer(root)))
             for _ in range(4)]

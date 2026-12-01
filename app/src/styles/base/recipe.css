@@ -1,0 +1,83 @@
+/* Vue Recette (2026-08-17). Budget : étiquette + titre 64 px, nav 62 px, actions 62 px, le reste
+   pour la page — c'est cette hauteur restante que `scinderSelonHauteur` reçoit, mesurée dans le
+   navigateur par outils/verifier-rendu.mjs (jsdom ne calcule aucune mise en page). */
+.recette-titre { font-size: 18px; font-weight: 600; color: var(--md-on-surface); }
+.recette-pages { float: right; font-variant-numeric: tabular-nums; }
+.recette-page { flex: 1; min-height: 0; overflow: hidden; color: var(--md-on-surface); font-size: 16px; }
+/* Tâche 12 — MARGE ZÉRO, PARTOUT, une fois pour toutes (round 1, revue : la première version ne
+   couvrait que `h3`/`p`/`li`/`ol`/`ul` — tout autre bloc qu'une description peut porter, `h2`, `h4`, `div`,
+   `table`, `blockquote`…, ramenait le même défaut, invisible de la même façon). `reScinder`
+   (`rendu/recette.ts`) mesure la hauteur de chaque UNITÉ SOURCE avec `offsetHeight`
+   (`mesurerHorsEcran`), qui NE COMPTE JAMAIS la marge — seulement la boîte de bordure. Mesuré sur
+   la pire page du catalogue (« Œufs brouillés + tartines comté », 454 caractères + une image) avant
+   ce correctif : `<p>` sans aucune règle (marge par défaut du navigateur, `1em 0` ≈ 16 px)
+   faisait occuper à `.recette-page` 434 px RÉELS pour un budget de 354, alors que la somme des
+   `offsetHeight` mesurée restait à 287 px, sous ce budget — 80 px de contenu débordaient le cadre en
+   silence (`overflow: hidden` les masque, ne les empêche pas d'exister). Round 2 (revue, point d) :
+   `.recette-page > *` (enfants DIRECTS seulement) laissait passer la marge d'un `<p>` niché dans un
+   `<div>` — elle s'échappe par FUSION à travers le parent (un `<div>` sans marge propre laisse la
+   marge de son `<p>` se propager à son propre extérieur) et redevient invisible à la mesure,
+   exactement le même défaut, un niveau plus bas. `.recette-page *` (TOUS les descendants, plus
+   seulement les directs et `li`) le ferme partout, quelle que soit la profondeur d'imbrication. Le
+   padding, LUI, fait partie de la boîte de bordure : `offsetHeight` le compte toujours, donc la
+   somme que `reScinder` calcule correspond à la place réellement occupée (les marges, elles, ne se
+   coupent jamais parfaitement juste — deux éléments adjacents partagent une marge qui FUSIONNE, un
+   padding non). */
+.recette-page * { margin: 0; }
+.recette-page h3 { font-size: 16px; padding: 4px 0; color: var(--md-on-surface); }
+.recette-page ol, .recette-page ul { padding: 4px 0 4px 20px; }
+.recette-page li { padding: 2px 0; }
+.recette-page p { padding: 4px 0; }
+/* Les images des recettes arrivent en 200-250 px de haut : plafonnées ici, jamais dans le HTML
+   d'origine (que `assainir` nettoie de ses tailles en dur). */
+.recette-img { width: 100%; max-height: 140px; object-fit: cover; border-radius: 12px; }
+.recette-nav, .recette-actions { display: grid; gap: 8px; }
+.recette-nav { grid-template-columns: 1fr 1fr; }
+.recette-actions { grid-template-columns: 1fr 1fr 1fr; }
+.recette-nav > *, .recette-actions > * {
+  min-height: 62px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  border-radius: 16px; background: var(--md-surface-container-high); color: var(--md-on-surface);
+  font-size: 14px;
+}
+.recette-nav > .inactif { opacity: 0.4; }
+/* Bouton de minuteur INLINE dans le texte d'une étape (tâche 8) — remplace le tag `#nom:secondes`.
+   Hauteur minimale 62 px comme toute cible tactile, même posé au milieu d'une phrase. */
+.recette-minuteur {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 62px; padding: 0 14px;
+  border-radius: 16px; background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container); font-variant-numeric: tabular-nums;
+}
+.recette-minuteur.encours { background: var(--md-primary); color: var(--md-on-primary); }
+.recette-minuteur.inactif { opacity: 0.4; }
+/* Panneau ingrédients (tâche 9) : RECOUVRE la zone `.recette-page` dans la même vue, budget de
+   hauteur inchangé (nav + actions restent affichées en dessous, comme le reste de la vue). Le
+   stock insuffisant se lit à la COULEUR (`--md-error`), jamais à un texte à mémoriser. */
+.ing-panneau { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+/* Pas de scroll ici (round 1 revue) : `.ing-liste` NE défile jamais — MAX_LIGNES_ING (recette.ts)
+   pagine plutôt, seul geste autorisé sur ces tablettes étant l'appui bouton. `overflow: hidden`
+   reste un FILET (round 2 revue), exactement comme `.recette-page` : le calibrage de
+   MAX_LIGNES_ING peut se tromper (ça a déjà été le cas), un dépassement doit rester invisible,
+   jamais un débordement visuel silencieux. */
+.ing-liste { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.ing-vide { color: var(--md-on-surface); opacity: 0.7; font-size: 14px; text-align: center; padding: 16px 0; }
+.ing-ligne {
+  min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 0 12px; border-radius: 16px; background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+}
+.ing-ligne .t { font-size: 16px; }
+.ing-ligne .s { font-size: 13px; opacity: 0.9; }
+.ing-stock.manque { color: var(--md-error); }
+/* Lot 6 : une seule action, « Fermer » — le panneau est en LECTURE (cf. `rendrePanneau`,
+   rendu/recette.ts). La grille passe à une colonne pleine largeur plutôt que de laisser le seul
+   bouton restant occuper les deux tiers gauches et un vide à droite. */
+.ing-actions { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.ing-actions > * {
+  min-height: 62px; display: flex; align-items: center; justify-content: center;
+  border-radius: 16px; background: var(--md-surface-container-high); color: var(--md-on-surface);
+  font-size: 14px; text-align: center;
+}
+/* « Terminer » armé : ton d'erreur, comme une ligne de tâche armée (`.ligne-tache.armee`) — c'est
+   le MÊME geste à deux appuis, il ne doit pas changer d'apparence selon la vue. */
+.recette-actions > .armee { background: var(--md-error-container); color: var(--md-on-error-container); }
+.recette-actions > .inactif { opacity: 0.4; }

@@ -11,9 +11,17 @@ import { settlePin } from '../media-choice';
 import { reveiller } from './timers';
 import { paintSubView } from './subviews';
 import { paintHome } from './home';
+import { hideClampedInk } from '../rendu/clamp-ink';
 import type { ScreenState } from './state';
 
+/** Paints the screen, then keeps the ink of the lines a clamp hides off it (`rendu/clamp-ink.ts`):
+ *  in the same task as the paint, so no frame shows them. */
 export function dessiner(s: ScreenState): void {
+  paint(s);
+  hideClampedInk(s.racine);
+}
+
+function paint(s: ScreenState): void {
   const f = computeFrame(s);
   const { maintenant, moment, mode, media } = f;
   // `computeFrame` is pure: the pin is settled here, once per frame, on what it chose.

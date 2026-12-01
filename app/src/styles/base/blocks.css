@@ -1,0 +1,108 @@
+/* Born as the blocks of the cleaning and airing modes (2026-08-02); today the meal, agenda and
+   maintenance blocks (`rendu/defaut.ts`: the vacuum and the airing became stack cards, card-stack
+   task 6). Same radius, same padding, same `.t`/`.v` structure as `.demain`/`.alerte`, but a
+   NEUTRAL colour: none of them is an alert. `surface-container-low`, the same tone as the
+   `.prevision` they replace, so that moving from one mode to another does not change the block's
+   weight on the page. */
+.mode-bloc { background: var(--md-surface-container-low); color: var(--md-on-surface);
+  border-radius: var(--sh-xl); padding: 11px 16px; display: flex; align-items: center; gap: 13px; }
+.mode-texte { flex: 1; min-width: 0; }
+.mode-bloc .t { font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase;
+  color: var(--md-on-surface-variant); }
+.mode-bloc .v { font-size: 15px; font-weight: 600; line-height: 1.3; margin-top: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Task 14: the meal (kitchen) and the appointment (office) carry a dish name or an event
+   summary, EXTERNAL data (`home_stock`, calendar) whose length is not controlled here, unlike the
+   fixed vocabulary `.mode-bloc .v` used to show (the cleaning and airing values of the former
+   `rendu/modes.ts`). `.v` alone (nowrap + ellipsis) was measured truncated from the worst
+   realistic case on (two dishes on the same day, a slightly long meeting summary,
+   `outils/verifier-rendu.mjs`): this variant reuses the two-line clamp of
+   `.carte .titre.deux-lignes` (`cards.css`), the only honest way to show a whole name rather than
+   a silent cut. `white-space: normal` cancels the `nowrap` inherited above (otherwise
+   `-webkit-line-clamp` has nothing to spread over several lines). */
+.mode-bloc .v.deux-lignes { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; white-space: normal; }
+
+/* Minuteurs (2026-08-03). Lignes à 62 px : c'est la cible tactile minimale du projet, et chaque
+   ligne porte deux boutons. Trois lignes font donc 186 px + les gouttières — plus haut que les
+   153 px de la carte média. C'est assumé et mesuré en tâche 10 : quand trois minuteurs tournent,
+   « Nouveau » n'existe pas (plus aucun slot libre), ce qui rend justement sa hauteur. */
+.minuteurs { background: var(--md-surface-container-low); color: var(--md-on-surface);
+  border-radius: var(--sh-xl); padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; }
+/* Tâche 10 — `minmax(0, 1fr)` et NON `1fr` : même piège, même remède que `.groupe` plus haut
+   (« sans le plancher à 0, un libellé long élargit sa colonne et fait déborder la rangée »). Sans
+   lui, `outils/verifier-rendu.mjs` mesurait un `.mn-nom` dont le `scrollWidth` dépassait son
+   `clientWidth` (« Minuteur 3 », l'ANCIEN nom de repli d'un 3e emplacement sans étiquette choisie)
+   — invisible à jsdom, qui ne calcule aucune vraie piste de grille, et donc invisible avant que
+   cette tâche ne mesure dans un vrai navigateur. Pur défaut de mise en page, sans rapport avec le
+   budget de hauteur (les lignes restent à 62 px) : `text-overflow: ellipsis` sur `.mn-nom` ne peut
+   ellipser que si sa piste de grille accepte de rétrécir sous la largeur de son contenu.
+   Ronde de correction 1 (tâche 10 bis) : le repli est devenu « N° 3 » (`rendu/minuteur.ts`,
+   `libelle()`) — plus court que sa colonne (~79 px), il ne s'ellipse plus du tout ; ce
+   `minmax(0, 1fr)` reste néanmoins nécessaire pour un NOM personnalisé anormalement long. */
+.mn-ligne { height: 62px; display: grid; grid-template-columns: minmax(0, 1fr) auto 62px 62px;
+  align-items: center; gap: 8px; }
+.mn-nom { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.mn-temps { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* `tabular-nums` : sans lui, chaque seconde change la largeur du texte et toute la ligne tremble. */
+.mn-grand .mn-temps { font-size: 44px; }
+.mn-pause .mn-temps { opacity: .6; }
+.mn-bouton { height: 62px; min-width: 62px; border-radius: var(--sh-xl);
+  background: var(--md-surface-container-high); display: flex; align-items: center;
+  justify-content: center; font-size: 15px; font-weight: 600; }
+/* `.mn-pas` (`− 5 / − 1 / + 1 / + 5`) is the same row in the solo form and in the setting screen:
+   one rule, no duplication. Four 62 px targets and three gutters make 272 px, in a 311 px column
+   (343 − 2 × 16): the row fits, which is why the duration of the setting screen and the controls
+   of the solo form (`.mn-actions`) live on rows of their own. */
+.mn-pas, .mn-solo .mn-actions { display: flex; gap: 8px; justify-content: center;
+  align-items: center; }
+.mn-solo .mn-grand { text-align: center; }
+.mn-nouveau { height: 62px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  border-radius: var(--sh-xl); background: var(--md-surface-container-high); font-weight: 600; }
+.ambiance.inactif { opacity: .5; }
+/* Tâche 10 bis : `.mn-reglage` est désormais la sous-vue plein écran `#minuteur`, enfant DIRECT
+   de `#app` — plus jamais niché dans `.corps` (l'ancien blocCentral). Elle reprend TEL QUEL le
+   gabarit de `.corps` (marges, gap, `flex: 1` pour se répartir toute la hauteur disponible),
+   sans en inventer un nouveau : aucune raison qu'une sous-vue de plus se comporte différemment
+   des deux autres (`rendu/maison.ts`, `rendu/taches.ts`). Le fond de carte et le rayon d'angle
+   hérités de `.minuteurs` n'avaient de sens que niché À L'INTÉRIEUR de `.corps` — sur un écran qui
+   couvre maintenant 100 % du cadre, un rayon d'angle laisserait voir le fond de `#app` aux quatre
+   coins ; neutralisés ici.
+   CORRECTION 2026-08-28 — `background: none` était le neutralisant d'origine, et il était FAUX
+   pour une racine de vue : hors traversée le fond de `#app` transparaissait et rien ne se voyait,
+   mais pendant les 320 ms d'une traversée la vue entrante glisse PAR-DESSUS le clone de la
+   sortante (`mouvement/moteur.ts`) — transparente, elle laissait lire les commandes de l'accueil
+   au travers du réglage de minuteur (reproduit dans un vrai Chromium). Elle reprend donc le fond
+   de `.corps`, qui est déjà celui de `#app` : rien ne change hors traversée, exactement comme le
+   documente `.corps`. */
+.mn-reglage { background: var(--md-surface); border-radius: 0; padding: 12px 16px; gap: 8px;
+  flex: 1; }
+.mn-reglage .mn-duree { font-size: 28px; font-weight: 700; min-width: 110px; text-align: center;
+  font-variant-numeric: tabular-nums; }
+/* 62 px comme TOUT le reste, arbitrage du propriétaire (2026-08-03) : la règle des cibles
+   tactiles ne souffre aucune exception, pas même pour une pastille de choix dont un appui manqué
+   serait sans conséquence. Une règle absolue n'a pas à être ré-argumentée à chaque écran.
+   Conséquence assumée et mesurée en tâche 10 : les cinq étiquettes passent sur DEUX rangées
+   (`flex-wrap`), et le bloc de réglage gagne ~68 px par rapport à une rangée unique. */
+.mn-etiquettes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.mn-etiquette { height: 62px; min-width: 62px; padding: 0 14px; border-radius: var(--sh-xl);
+  display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600;
+  background: var(--md-surface-container-high); }
+.mn-etiquette.choisie { background: var(--md-primary); color: var(--md-on-primary); }
+
+/* Voiture (2026-08-03) : occupe la place des prévisions horaires au salon. Même gabarit visuel
+   que `.mode-bloc`, et un bouton à 62 px comme toutes les cibles tactiles du projet. */
+.voiture { background: var(--md-surface-container-low); color: var(--md-on-surface);
+  border-radius: var(--sh-xl); padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+.vt-chiffres { display: flex; align-items: baseline; gap: 12px; }
+.vt-niveau { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.vt-autonomie { font-size: 17px; font-weight: 600; opacity: .75; }
+.vt-etat { font-size: 14px; font-weight: 600; opacity: .85; }
+.vt-bouton { height: 62px; border-radius: var(--sh-xl); background: var(--md-surface-container-high);
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-size: 15px; font-weight: 600; }
+/* Un ordre en vol ne se re-presse pas : le bouton le dit et ne répond plus au doigt (désarmement
+   de la couche `::after`, cf. `.vt-bouton.vt-attente::after` ci-dessous, même patron que
+   `.ambiance.inactif`). */
+.vt-attente { opacity: .6; }
