@@ -1,0 +1,223 @@
+/* Tâche 11 (HISTORIQUE, corrigé depuis) : « `100vh` mesure plus grand que la zone visible dans le
+   WebView de Fully : la dernière rangée se retrouve coupée sans qu'aucun ajustement de contenu n'y
+   change quoi que ce soit. `100dvh` mesure la zone réellement visible et doit régler le problème à
+   la racine. À MESURER sur la tablette avant de croire que c'est réglé ; repli connu :
+   calc(100vh - 45px). »
+   Ce « à mesurer » n'a jamais été fait, et la conclusion était doublement fausse : `100dvh` n'a
+   rien réglé du tout sur deux des trois tablettes, qui ne connaissent pas cette unité (Chrome 100),
+   et le repli `calc(100vh - 45px)` aurait ajouté une constante magique là où le moteur sait donner
+   la bonne valeur tout seul. La hauteur du cadre se déclare désormais en `height: 100%` sur les
+   trois niveaux — voir le bloc « Tâche 18 » juste au-dessus de la règle `html, body`, qui porte les
+   mesures. Le seul point de cette note d'origine qui tienne encore est son avertissement de fond :
+   NE PAS croire une hauteur d'écran sur parole, la mesurer dans le moteur concerné. */
+/* Tâche 9, retour du coordinateur : `#app` couvre bien 100 % du viewport (100dvh, largeur de
+   bloc par défaut), donc sa propre toile de fond ne se voyait jamais — jusqu'à `.muet`
+   (`opacity: .75` sur `#app`) et jusqu'à la bande d'une quarantaine de pixels que la dalle des
+   trois tablettes laisserait dépasser sous la hauteur du cadre (tâche 20 : le viewport mesuré par
+   le WebView et la zone réellement peinte ne coïncideraient pas tout à fait sur ce matériel — cette
+   quarantaine de pixels n'a jamais été mesurée, elle reste une hypothèse ; tâche 18 : `height: 100%`
+   ne peut de toute façon jamais dépasser la zone de mise en page, donc le pire cas reste une bande
+   NON PEINTE par `#app`, exactement celle que ce filet couvre). Sans fond ici, un
+   navigateur/WebView peint par défaut en BLANC derrière : un `.muet` déclenché sur l'écran de
+   nuit (fond quasi noir, « jamais de blanc pur ») aurait donc ÉCLAIRCI l'écran au lieu de le
+   griser — l'inverse de l'effet voulu, au moment précis où quelqu'un vient de se réveiller dans
+   le noir. NE JAMAIS SUPPRIMER ce filet — seulement lui faire prendre la bonne couleur (tâche 20,
+   ci-dessous) plutôt que de le retirer.
+   Tâche 20 : les jetons M3 (générés, `jetons.css`) sont scopés à la classe `.m3`/`.sombre`, posée
+   sur `racine` (`#app`, cf. `demarrage.ts`) — `html`/`body`, ses ANCÊTRES, n'y ont jamais accès :
+   une propriété personnalisée CSS hérite uniquement vers les descendants, jamais vers un ancêtre.
+   `startScreen()` pose donc désormais les deux mêmes classes en plus sur `<html>` (jamais en les
+   retirant de `racine` : purement additif, cf. son commentaire), en miroir de celles de `racine`
+   à chaque redessin — ce qui rend `--md-surface` visible ici aussi. `var(--md-surface, #14181a)` :
+   le même gris neutre et sombre qu'avant reste le repli (avant l'exécution de ce script, ou s'il
+   échoue) — jamais supprimé — mais devient sinon la vraie couleur de surface de l'ambiance en
+   cours (jour/soir/nuit) : la bande sous la page redevient invisible dans les trois ambiances,
+   sans jamais pouvoir remontrer de blanc. */
+/* Tâche 18 (2026-08-03) — `height: 100%` SUR LES TROIS NIVEAUX, ET PLUS AUCUNE UNITÉ DE VIEWPORT.
+   Ce qui a été mesuré, en lecture seule, sur l'API d'administration Fully (`?cmd=deviceInfo`) :
+   les trois tablettes n'ont PAS le même moteur de rendu : deux d'entre elles rendent en Chrome
+   100.0.4896.127, la troisième en Chrome 119.0.6045.194 (mesuré le 2026-08-03). Les IP qui
+   identifiaient chaque tablette ont été retirées le 2026-09-14 — `app/` est la SOURCE dont
+   `dist/` est bâti, et `dist/` est livré par `git archive HEAD` (plan 3c, tâche 5, gardé par
+   `tests/test_portabilite_app.py`). Le tableau « quelle tablette porte quel moteur » vit
+   désormais dans le dossier de production, pas dans le dépôt.
+   `dvh` n'existe qu'à partir de Chrome 108 : sur DEUX écrans sur trois, le `height: 100dvh` que
+   `#app` déclarait seul depuis la tâche 11 était une déclaration invalide, JETÉE au parsing.
+   `height` retombait à `auto`, `#app` prenait la hauteur de son contenu, et `.xl
+   { margin-top: auto }` n'avait plus aucun espace à absorber : le bouton « Toute la maison »
+   flottait au milieu de l'écran. Relevé sur les tablettes : le haut de `.xl` tombait à 417,7 px en
+   cuisine et 502,9 px au salon, contre 510,9 px au bureau (le seul en Chrome 119). Le même écran
+   rendu ici, dans un Chromium à 343×585 avec `dvh` neutralisé, redonne 417,9 px et 499,9 px — le
+   défaut se reproduit hors du mur, à quelques dixièmes près (le salon dépend de la hauteur de sa
+   carte média, donc de l'état de la maison à l'instant de la mesure). Le salon avait bien le même
+   défaut, masqué par cette carte qui remplit presque l'écran : il ressortait dans ses modes
+   `aeration` (546 px), `minuteur` (550) et `alerte` (554).
+
+   POURQUOI `100%` ET PAS UN REPLI `height: 100vh; height: 100dvh`. Un pourcentage se résout contre
+   le bloc conteneur initial — exactement la boîte que `document.documentElement.clientHeight`
+   rapporte, celle dans laquelle le moteur compose et peint. Trois conséquences, toutes voulues :
+     · il ne peut PAS dépasser la zone de mise en page, donc jamais de bas d'écran rogné en silence
+       par l'`overflow: hidden` juste en dessous. `100vh`, lui, est défini contre le viewport
+       « large » : c'est justement lui qui mesurait trop grand (tête de ce fichier, tâche 11) et qui
+       avait motivé le passage à `dvh` ; le reprendre en repli aurait rendu au moteur sans `dvh` le
+       défaut d'origine, en pire, puisque muet ;
+     · il est compris de TOUS les moteurs — la propriété existe depuis CSS 1, il n'y a pas de
+       version de WebView où elle se comporte autrement ;
+     · il ne bougera pas quand un WebView gagnera `dvh` : rien à basculer, les trois tablettes
+       restent d'accord entre elles et avec elles-mêmes dans le temps. Un doublet
+       `height: 100%; height: 100dvh` aurait fait changer d'unité, donc potentiellement de hauteur,
+       au hasard d'une mise à jour d'Android System WebView.
+   L'autre piste — poser la hauteur en JS depuis `documentElement.clientHeight` — donne la MÊME
+   valeur, au prix d'un écouteur de redimensionnement, d'un écran sans hauteur si le script tarde ou
+   échoue, et d'une mise en page qui dépend du JS. `100%` est ce résultat-là, sans le script.
+
+   NE JAMAIS RETIRER `height: 100%` DE `html, body` : `#app` en dépend. Un pourcentage dont
+   l'ancêtre n'a pas de hauteur définie retombe sur `auto`, c'est-à-dire exactement le défaut
+   ci-dessus, et tout aussi silencieusement. Deux filets le tiennent : `tests/corps.test.ts`
+   (« hauteur du cadre #app ») lit cette chaîne dans ce fichier, et `outils/verifier-rendu.mjs`
+   la mesure dans un vrai moteur de rendu, `dvh` simulé absent (`autoTestCadre`, et la passe
+   « Cadre en moteur SANS `dvh` » sur les pages réelles). */
+html, body { margin: 0; padding: 0; height: 100%; overflow: hidden;
+             background: var(--md-surface, #14181a); }
+body {
+  font-family: Roboto, system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+/* `height: 100%` : cf. le bloc « Tâche 18 » au-dessus de `html, body`, dont cette règle dépend. */
+/* `position: relative` (tâche 2, mouvement) : ancre `#mvt-fantomes` (`position: absolute`) sur le
+   cadre de l'app plutôt que sur le document — sans ça, les fantômes se positionneraient par
+   rapport au viewport, pas par rapport à `#app`. */
+/* `z-index: 0` (traversée de vue) : rend `#app` CONTEXTE D'EMPILEMENT. Sans lui, `position:
+   relative` seul laisse `z-index: auto`, donc pas de contexte : le calque de fond `#mvt-fond`
+   (`z-index: -1`) remonterait jusqu'au contexte racine et se peindrait DERRIÈRE le fond de `#app`,
+   c'est-à-dire invisible. Avec un contexte ici, un enfant en z négatif se peint après le fond de
+   `#app` et avant son contenu en flux — exactement la place qu'il faut à la vue sortante. */
+#app { height: 100%; display: flex; flex-direction: column; overflow: hidden; position: relative;
+       z-index: 0; background: var(--md-surface); color: var(--md-on-surface); }
+/* Refonte 2026-08-06 — LES DEUX COLONNES SE TERMINENT ENSEMBLE. La version 2026-08-02 posait
+   `align-items: start` : la colonne gauche (heure, date, phrase) descendait plus bas que la
+   droite, la phrase « Il fait … ici » pendait seule en bas à gauche avec du vide à sa droite, et
+   l'ensemble dessinait un « L ». `stretch` donne aux deux colonnes la même hauteur, et
+   `space-between` sur chacune pousse leur second enfant contre le pied : les pieds s'alignent
+   sans qu'AUCUNE taille de texte ne change.
+
+   Hauteur du bandeau MESURÉE inchangée : 121 px avant cette refonte, 121 px après (une estimation
+   de maquette plus optimiste a traîné ici un temps sans avoir jamais été confirmée sur la vraie
+   page — ne JAMAIS créditer un chiffre de hauteur qui ne vient pas de `verifier-rendu.mjs`).
+   C'est le résultat voulu, pas un raté : la consigne du propriétaire est « identique, ni plus ni
+   moins » — cette refonte réaligne les pieds des deux colonnes, elle ne réduit l'encombrement de
+   personne. La hauteur de la ligne de grille reste celle de sa colonne la plus haute (en général
+   la gauche, avec `.phrase`) ; `stretch`/`space-between` ne fait que redistribuer l'espace déjà
+   présent À L'INTÉRIEUR de cette hauteur-là, jamais la réduire.
+
+   PIÈGE — NE PAS ÉLARGIR LA PISTE DROITE. Une première version de cette refonte l'avait portée de
+   44% à 46%, au prétexte que la pastille, ne partant plus du haut, pourrait profiter d'un peu plus
+   de largeur. C'était une erreur de conception : la piste gauche est `1fr`, donc tout pourcentage
+   gagné par la piste droite (`minmax(0, …%)`) est mécaniquement perdu par la gauche — `1fr` ne
+   reçoit que ce qu'il reste une fois l'autre piste montée à son maximum. Mesuré : passer à 46%
+   faisait chuter la boîte de `.date` de 160px à 154px, et sa marge de sécurité (pire cas
+   « dimanche 13 septembre », dérivé à chaque exécution de `verifier-rendu.mjs`) de +1,6px à
+   -4,4px — donc en dépassement. Cette marge est une garantie MESURÉE qui prime sur le confort de
+   largeur de la pastille, laquelle n'a jamais manqué de place à 44%. LA PISTE DROITE RESTE À 44%. */
+.cap { background: var(--md-primary); color: var(--md-on-primary);
+       border-radius: 0 0 var(--sh-xl) var(--sh-xl); padding: 16px 20px 15px; flex: none;
+       display: grid; grid-template-columns: 1fr minmax(0, 44%); column-gap: 10px;
+       align-items: stretch; }
+.sombre .cap { background: var(--md-surface-container-high); color: var(--md-on-surface); }
+/* L'accent des températures. DEUX jetons, pas un : de jour `.cap` a `--md-primary` (#003c48) POUR
+   FOND — un accent `--md-primary` y serait littéralement invisible, même couleur que son support.
+   Dans les deux palettes c'est « le cyan clair » de la graine, et le contraste tient largement :
+   7,1:1 de jour (#78d3ec sur #003c48), 9,3:1 de nuit (#99e8ff sur #2e3335), pour un seuil de 5:1
+   vérifié sur le rendu peint par `outils/verifier-rendu.mjs`.
+
+   Ce que l'accent couvre : les trois températures affichées, et rien d'autre — l'icône météo reste
+   dans la couleur du texte (elle hérite de `currentColor` de `.dehors`, hors du `.val`). La règle
+   que l'œil apprend est donc unique et sans exception : ce qui est coloré ici est une température. */
+/* DUPLICATION VOLONTAIRE de `.cap` et `.sombre .cap` (déjà déclarés juste au-dessus, propriétés de
+   fond/mise en page) : ce second jeu de règles ne porte QUE `--cap-accent`, pour rester à côté du
+   commentaire qui l'explique plutôt que noyé dans le bloc de mise en page. Sans danger de
+   spécificité (les deux jeux ont la même, les propriétés déclarées ne se recouvrent pas) — mais un
+   futur éditeur qui modifie `.cap` risque de ne voir que l'un des deux blocs. Les deux DOIVENT
+   rester synchronisés sur leurs sélecteurs. */
+.cap { --cap-accent: var(--md-inverse-primary); }
+.sombre .cap { --cap-accent: var(--md-primary); }
+.cap .val { color: var(--cap-accent); }
+/* `gap: 9px` reprend l'ancien `margin-top` de `.phrase` (retiré plus bas) : avec `space-between`
+   une marge s'ADDITIONNERAIT à la répartition, alors qu'un `gap` n'agit que comme plancher quand
+   la colonne est trop courte pour écarter ses deux blocs. */
+.cap .gauche { min-width: 0; display: flex; flex-direction: column;
+               justify-content: space-between; gap: 9px; }
+/* Un élément `inline` ignore purement et simplement `transform` : sans cette ligne, le roulement
+   ne se voit nulle part et aucun test unitaire ne peut le dire (jsdom ne calcule aucune mise en
+   page). `overflow: hidden` sur le conteneur pour que le glyphe sortant disparaisse au lieu de
+   déborder sur la ligne du dessus. */
+.heure { font-size: 42px; font-weight: 400; line-height: 1; letter-spacing: -1.5px;
+         overflow: hidden; }
+.chiffre { display: inline-block; }
+/* Tâche 13 (2026-08-03), MESURÉ : la colonne gauche du bandeau fait 160px (grille `1fr
+   minmax(0, 44%)` sur `.cap`, moins la gouttière). À 12px/.6, la date la plus large demandait
+   171px — elle passait donc à la ligne, `.date` doublait de hauteur (14 → 28px) et le bandeau
+   regonflait de 122 à 136px : l'invariance de hauteur obtenue à la tâche 8 tombait, sur une date
+   parfaitement ordinaire. 11px/.4 la ramène sous la barre.
+
+   Ronde de correction 1 (relecteur) — LA MARGE RÉELLE EST DE 1,6px, PAS 6px. Le premier jet
+   affirmait « mercredi 30 septembre » (153,6px) « la plus longue de l'année » : c'était faux.
+   `outils/verifier-rendu.mjs` DÉRIVE désormais le pire cas à chaque exécution, par balayage des
+   2 562 chaînes distinctes que produisent 28 ans de dates réelles (le cycle complet du calendrier
+   grégorien), mesurées dans la police réellement résolue. Le vrai pire cas est « dimanche 13
+   septembre » — à égalité exacte avec « dimanche 18 septembre », les chiffres ayant la même
+   chasse — à 158,4px pour 160px de boîte.
+
+   Cette marge de 1,6px est un PLANCHER, pas une estimation optimiste : la machine de vérification
+   n'a pas Roboto et retombe sur DejaVu Sans, plus large que Roboto qui est, elle, la police
+   système des Fire 7. La marge réelle sur les tablettes est donc supérieure. Elle reste mince :
+   si elle doit être élargie un jour, `letter-spacing: .2px` rend ~4px sans rien changer d'autre.
+
+   `white-space: nowrap` est le garde-fou permanent : il ne masque rien (l'`overflow` de `.cap`
+   reste visible) mais rend la faute VISIBLE au vérificateur, dont le contrôle « texte tronqué »
+   compare `scrollWidth` à `clientWidth` sur les seuls éléments en `nowrap`. Sans lui, une future
+   date plus large repasserait silencieusement à la ligne. */
+.date { font-size: 11px; font-weight: 600; letter-spacing: .4px; margin-top: 7px;
+        white-space: nowrap; }
+.dehors { display: flex; align-items: center; gap: 7px; font-size: 24px; font-weight: 600; }
+.phrase { font-size: 14px; line-height: 1.35; }
+.phrase b { font-weight: 700; }
+/* `background` (traversée de vue) : la vue entrante glisse PAR-DESSUS la sortante restée en place.
+   Transparente, elle laisserait voir les deux écrans superposés pendant les 320 ms du geste. Le
+   jeton est celui que `#app` porte déjà — rigoureusement rien ne change hors traversée, palette
+   sombre comprise (les jetons M3 sont scopés à `.sombre`, `var()` suit donc tout seul). */
+/* `min-height: 0` (tâche 12) : sans lui, la taille minimale AUTOMATIQUE d'un item flex (`.corps`
+   dans `#app`) vaut le min-content de son contenu — jamais mesuré jusqu'à cette tâche, faute de
+   contenu assez long pour la faire apparaître (tout le reste de l'app est pré-paginé pour tenir).
+   La vue `#recette` est la PREMIÈRE dont le contenu (avant sous-découpage) dépasse franchement les
+   585 px disponibles : sans ce `min-height: 0`, `.corps` refuse de rétrécir sous cette taille et
+   grandit avec son contenu (mesuré : 665 px sur 585 px de cadre), entraînant tout `#app` dans son
+   débordement — et surtout, empêchant `.recette-page` (flex:1 lui aussi) de jamais recevoir une
+   place plus petite que son contenu, donc `zone.scrollHeight` d'être jamais mesuré SUPÉRIEUR à
+   `zone.clientHeight` : `reScinder` (`rendu/recette-scinder.ts`) ne peut détecter un débordement à couper
+   que si le CADRE, pas seulement le contenu, refuse de grandir. */
+/* `.ecran` (2026-08-28) — la racine de vue de l'ACCUEIL : bandeau + corps sous une seule marque
+   `data-mvt="vue:accueil"` (cf. `demarrage.ts`), pour que la traversée emporte l'écran ENTIER
+   plutôt que son corps seul, en laissant le bandeau disparaître sec. Purement structurelle : elle
+   reprend le `display: flex` en colonne de `#app` et se donne toute sa hauteur (`flex: 1`), donc
+   `.cap` (`flex: none`) et `.corps` (`flex: 1`) se répartissent exactement comme avant.
+   `min-height: 0` pour la même raison que `.corps` juste en dessous : sans lui, la taille minimale
+   automatique d'un item flex vaut le min-content de son contenu, et la vue `#recette` — la seule
+   dont le contenu dépasse franchement le cadre — ferait déborder tout `#app` au lieu de laisser
+   `reScinder` mesurer un débordement à couper.
+   Le fond est celui de `#app`, comme `.corps` : rien ne change hors traversée, et le clone de
+   fond reste opaque du haut au bas du cadre pendant les 320 ms du geste. */
+.ecran { display: flex; flex-direction: column; flex: 1; min-height: 0;
+         background: var(--md-surface); }
+.corps { padding: 12px 16px; display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px;
+         background: var(--md-surface); }
+/* Tâche 9, ronde de correction 1 (relecteur, IMPORTANT) : remonté de .55 à .75 — la contrainte
+   globale du projet interdit toute opacité sous 0,75 sur du texte (dalle médiocre, souvent
+   regardée de biais). En dessous, un texte déjà peu contrasté devient illisible plutôt que
+   « visiblement périmé ». Le voile n'a plus besoin d'être aussi appuyé : le message est
+   maintenant porté explicitement par le bandeau `.hors-ligne` (écran normal), par le remplacement
+   de la température/serrure (écran de nuit, `rendu/nuit.ts`) et par l'étiquette de la vue
+   « Toute la maison » (`rendu/maison.ts`) — `.muet` n'est plus le seul porteur de l'information,
+   juste un renfort ambiant. Seuil vérifié par `tests/corps.test.ts`. */
+.muet { opacity: .75; transition: opacity .3s; }

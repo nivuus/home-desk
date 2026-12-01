@@ -102,7 +102,7 @@ elle reste, inerte, et affiche son libellé. Cinq endroits le respectent, et
 | `rendu/tile.ts:174` | l'étiquette, appelée **inconditionnellement** depuis (sortie de `corps.ts` le 2026-09-28, avec toute la tuile) |
 | `rendu/maison.ts:129` | la tuile « Scanner », qui vit dans `extrasMaison` et n'est **pas** rendue par `corps.ts` |
 
-`interaction.ts` rend l'appui inerte, et `base.css` retire le retour tactile
+`interaction.ts` rend l'appui inerte, et `styles/base/views.css` retire le retour tactile
 (`.absent`) : une tuile qui accuse réception d'une action qui n'a pas lieu est
 le « bouton mort » que ce projet s'interdit.
 

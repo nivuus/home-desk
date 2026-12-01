@@ -1,0 +1,133 @@
+.etiquette { font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase;
+             color: var(--md-on-surface-variant); margin-bottom: -4px; }
+/* Tâche 9, ronde de correction 1 : signal « hors ligne » de la vue « Toute la maison »
+   (`rendu/maison.ts`) — même couleur que `.synthese .ecart`, déjà posée directement sur le fond
+   `#app` sans conteneur dédié, jamais une opacité réduite (règle globale du projet). Aucun coût
+   de hauteur : remplace le texte d'une ligne qui existe déjà dans tous les cas. */
+.etiquette.hl { color: var(--md-error); }
+/* Le nombre de colonnes vient du rendu (`--ambiances`, cf. rendu/corps.ts) : la cuisine en a 4
+   depuis les minuteurs, le salon et le bureau restent à 3. Le repli à 3 garde intact tout rendu
+   qui ne publierait pas la variable (tests existants, anciennes pages en cache). `minmax(0, 1fr)`
+   et non `1fr` : sans le plancher à 0, un libellé long élargit sa colonne et fait déborder la
+   rangée hors de l'écran. */
+.groupe { display: grid; grid-template-columns: repeat(var(--ambiances, 3), minmax(0, 1fr)); gap: 4px; }
+.ambiance { height: 72px; background: var(--md-surface-container-high); color: var(--md-on-surface);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+  font-size: 13px; font-weight: 600; border-radius: var(--sh-s);
+  transition: background .3s, border-radius .2s var(--ressort); }
+.ambiance:first-child { border-radius: var(--sh-xl) var(--sh-s) var(--sh-s) var(--sh-xl); }
+.ambiance:last-child { border-radius: var(--sh-s) var(--sh-xl) var(--sh-xl) var(--sh-s); }
+.commandes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* A single row whose pins do not fit in two places (`placesCommandes`, `modes.ts`): three tiles,
+   same 64 px height, the label UNDER the icon like the Ambiance row, the state line dropped —
+   the tile's colour carries it (`commandeActive`). ~97 px a tile at 343 px: beside the icon the
+   label had ~30 px left. */
+.commandes.compacte { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.commandes.compacte > .commande { flex-direction: column; justify-content: center; gap: 4px;
+  padding: 0 6px; }
+.commandes.compacte > .commande > div { width: 100%; text-align: center; }
+.commandes.compacte .t { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.commandes.compacte .s { display: none; }
+/* `--mvt-fond-*` : les deux fonds d'état de la tuile, nommés une seule fois pour que le fond réel
+   ci-dessous et `.commande.actif` restent forcément d'accord — deux déclarations séparées
+   auraient pu dériver en silence sans qu'aucun test ne le voie. */
+.commande { --mvt-fond-inactif: var(--md-surface-container-high);
+  --mvt-fond-actif: var(--md-tertiary-container);
+  height: 64px; border-radius: var(--sh-xl); padding: 0 15px; display: flex;
+  align-items: center; gap: 11px; background: var(--mvt-fond-inactif);
+  color: var(--md-on-surface);
+  /* No transition of background or colour (2026-11-06): a state change swaps the WHOLE tile in
+     the motion engine (`mutation` of `tuile`, `mouvement/croisement.ts`), so background, text,
+     icon and gauge always belong to one same state. The former `background .3s, color 0s .3s`
+     protected switching ON and broke switching OFF: white text on a nearly white tile for
+     150 ms, then a snap to black. */
+  transition: border-radius .2s var(--ressort);
+  /* `.s` (ci-dessous) est bornée à 2 lignes : sans cet `overflow: hidden`, un état texte long
+     déborderait du cadre de 150,5 px de la tuile au lieu d'y rester tenu dedans. */
+  overflow: hidden; }
+.commande.actif { background: var(--mvt-fond-actif); color: var(--md-on-tertiary-container); }
+/* `Bouton.haute`: the tile covers the two rows of its column (64 + 10 + 64 px), without an extra
+   row — `ordreCommandes` has already counted it two places. `grid-row: 1 / span 2` and not a
+   plain `span 2`: placed explicitly, it goes before the other tiles, which fill the other column;
+   auto-placed, a tall tile arriving third would open a third row. Icon and label grow with it:
+   it is a target aimed at from across the room. */
+.commande.haute { grid-row: 1 / span 2; height: auto; flex-direction: column;
+  align-items: flex-start; justify-content: center; gap: 10px; padding: 0 18px; }
+.commande.haute > svg { width: 40px; height: 40px; }
+.commande.haute .t { font-size: 20px; }
+.commande.haute .s { font-size: 14px; }
+/* L'`overflow: hidden` de `.commande` ci-dessus ne SUFFIT PAS : la boîte interne est un enfant de
+   flex, donc `min-width: auto`, donc elle refuse de descendre sous la largeur min-content de son
+   `.s` en `nowrap`. Le libellé le plus long réellement rendu ici — « Petit-déjeuner
+   chèvre-tomates-pain complet », sous-titre de la tuile « Recette » en cuisine — la poussait à
+   266 px dans une tuile de 150,5 px : la grille `.commandes` s'élargissait, la page cuisine
+   dépassait le cadre de 125 px (relevé par `verifier-rendu.mjs`) et le texte était coupé NET,
+   sans ellipse, faute d'être contraint. `min-width: 0` rend la boîte compressible, l'ellipse
+   ci-dessous dit au lecteur que la phrase continue. */
+.commande > div { min-width: 0; }
+.commande .t { font-size: 14px; font-weight: 600; line-height: 1.2; }
+/* PLUS de `white-space: nowrap` ici. Sur une seule ligne insécable, le sous-titre le plus long
+   réellement rendu — « Petit-déjeuner chèvre-tomates-pain complet », 42 caractères, sous la tuile
+   « Recette » en cuisine — ne peut PAS être lu : ~20 caractères tiennent dans 150,5 px, le reste
+   était coupé net. Deux lignes en portent ~40, et la tuile ne bouge pas d'un pixel (`.t` 17 px +
+   2 × 14 px = 45 px dans 64 px de hauteur fixe). Le clamp est déclaré dans `CLAMPS_VOULUS`
+   (`outils/verifier-rendu.mjs`) : borné et rapporté, jamais silencieux. */
+.commande .s { font-size: 12px; font-weight: 500; line-height: 1.2;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* .prevision/.heure-prev (les six prochaines heures) ont disparu à la tâche 14 (2026-08-03) avec
+   le mode `previsions` — remplacées par `.mode-bloc` (repas en cuisine, agenda au bureau,
+   `rendu/defaut.ts`), déjà défini plus bas pour ménage/aération. */
+.demain { background: var(--md-secondary-container); color: var(--md-on-secondary-container);
+  border-radius: var(--sh-xl); padding: 11px 16px; display: flex; align-items: center; gap: 13px; }
+.demain .t { font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; }
+.demain .v { font-size: 15px; font-weight: 600; line-height: 1.3; margin-top: 2px; }
+/* Tâche 8 bis : même padding, même border-radius ET même structure interne (.t/.v) que .demain —
+   l'un des trois remplace toujours les deux autres (jamais deux en même temps), pour que la
+   hauteur totale de l'écran ne bouge pas selon qu'une alerte ou un média est actif. Ronde de
+   correction 1 : le conteneur seul ne suffisait pas (.alerte rendait un unique <span>, une
+   ligne, quand .demain/.media en portent deux) — la hauteur RÉELLE différait, même si rien ne le
+   prouvait dans les tests (jsdom ne calcule aucune vraie mise en page) ni à l'écran (.xl absorbe
+   l'écart via `margin-top: auto`). .alerte reprend maintenant .t/.v à l'identique de .demain/
+   .media, vérifié par tests/corps.test.ts (comparaison des règles CSS ET de la structure DOM
+   rendue), pas seulement supposé. */
+.alerte { background: var(--md-error-container); color: var(--md-on-error-container);
+  border-radius: var(--sh-xl); padding: 11px 16px; display: flex; align-items: center; gap: 13px; }
+.alerte .t { font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; }
+.alerte .v { font-size: 15px; font-weight: 600; line-height: 1.3; margin-top: 2px; }
+/* The media card lives in `media.css` since 2026-10-24 (redesign, piste C). */
+/* Tâche 9 : même gabarit que .alerte/.media (padding, border-radius, structure .t/.v) — il les
+   remplace, jamais en plus (cf. demarrage.ts), pour que la hauteur totale de l'écran ne bouge
+   pas selon qu'il est affiché ou non. Couleur error-container comme .alerte : une connexion
+   morte depuis 30 s mérite la même attention qu'une porte déverrouillée, pas un ton neutre qui
+   se fondrait dans le décor déjà grisé par .muet. */
+.hors-ligne { background: var(--md-error-container); color: var(--md-on-error-container);
+  border-radius: var(--sh-xl); padding: 11px 16px; display: flex; align-items: center; gap: 13px; }
+.hors-ligne .t { font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; }
+.hors-ligne .v { font-size: 15px; font-weight: 600; line-height: 1.3; margin-top: 2px; }
+/* Tâche 18 : ligne tapable (ouvre la vue « Tâches »), cf. `rendu/corps.ts` — `position: relative`
+   nécessaire à sa propre couche d'état, ajoutée plus bas dans un bloc dédié (elle n'a pas de
+   rayon d'angle à resserrer au contact, contrairement à `.ambiance`/`.commande`/`.xl`/`.tuile` :
+   une simple ligne de texte, pas une carte). */
+.synthese { display: flex; align-items: center; gap: 9px; padding: 0 4px; position: relative; }
+/* Ronde de correction 1 (tâche 10 bis, relecture) : bornée à 2 lignes, même mécanisme et même
+   discipline que `.pastille .pv`/`.v.deux-lignes` (`CLAMPS_VOULUS`, `outils/verifier-rendu.mjs`)
+   — jamais un simple `overflow: hidden` qui couperait le texte à mi-ligne. Sans plafond, cette
+   ligne grandissait avec le nombre d'écarts réellement actifs en même temps (porte déverrouillée,
+   rideau ouvert, voiture à brancher, tâches d'entretien) : un jour de rideau ouvert (automation
+   quotidienne) et de liste d'entretien non vide suffit à en cumuler trois, poussant `.synthese` à
+   3 lignes (+16 px) — c'est ce qui faisait déborder le mode `voiture` à 590 px dans un état de
+   salon parfaitement ordinaire, jamais atteint par les mesures qui se contentaient de l'état du
+   moment. `min-width: 0` : élément flex, sans lui il refuserait de rétrécir sous sa largeur
+   intrinsèque et ne clamperait jamais. */
+.synthese-texte { font-size: 13.5px; font-weight: 500; color: var(--md-on-surface-variant);
+  min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; }
+.synthese .ecart { color: var(--md-error); font-weight: 700; }
+/* The reduced synthèse (2026-10-24, spec 2026-10-23 "Place à l'écran"): one line, same clamp, when
+   the budget needs the room for the media card (`arrangement`, `screen-budget.ts`). Its height is
+   `hauteurs.syntheseReduite`, measured by `outils/mesurer-carte-media.mjs`. */
+.synthese.reduite .synthese-texte { -webkit-line-clamp: 1; }
+.xl { margin-top: auto; height: 62px; border-radius: var(--sh-full); background: var(--md-primary);
+  color: var(--md-on-primary); display: flex; align-items: center; justify-content: center;
+  gap: 10px; font-size: 16px; font-weight: 600; transition: border-radius .2s var(--ressort); }
+.sombre .xl { background: var(--md-primary-container); color: var(--md-on-primary-container); }

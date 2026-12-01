@@ -8,8 +8,6 @@
 // l'appareil est actif ». Garde-fou de non-régression pour ce correctif et pour la permanence
 // de `ligneSynthese`.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render, html } from 'lit';
 import { Etat } from '../src/etat';
 import { ECRANS } from '../src/ecran';
@@ -22,6 +20,7 @@ import type { ContexteModes } from '../src/modes';
 import { AGENCEMENT_DEFAUT, type Agencement, type Zone } from '../src/agencement';
 import type { Ecran } from '../src/screen-types';
 import type { CardType } from '../src/stack/types';
+import { readBaseCss } from './base-css';
 
 const ev = (id: string, etat: string, attributes: Record<string, unknown> = {}) =>
   ({ entity_id: id, state: etat, attributes });
@@ -453,7 +452,7 @@ describe('rendreAlerte / blocCentral (tâche 8 bis)', () => {
     // `jetons.test.ts` n'a jamais ce problème : il tourne en environnement `node` par défaut, où
     // Vite ne réécrit pas ce motif. `process.cwd()` (racine du projet, d'où `npm test` s'exécute
     // toujours) contourne la réécriture en évitant `import.meta.url` entièrement.
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     // `selecteur` : classes séparées par un espace, SANS le point (ex. 'demain', 'demain t').
     const regleDe = (selecteur: string) => {
       const echappe = selecteur.split(' ').map((c) => `\\.${c}`).join(' ');
@@ -488,7 +487,7 @@ describe('rendreAlerte / blocCentral (tâche 8 bis)', () => {
   // vérifiable plutôt que suggérée, dans le même esprit que le test de gabarit ci-dessus (lu
   // directement dans `base.css`, pas mesuré).
   it('.muet ne descend jamais sous le seuil global de 0,75 d opacite sur du texte', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     const m = css.match(/\.muet\s*\{([^}]*)\}/);
     if (!m) throw new Error('règle .muet introuvable dans base.css');
     const opacite = m[1].match(/opacity:\s*([\d.]+);/)?.[1];
@@ -944,14 +943,14 @@ describe('hauteur du cadre #app (tache 18)', () => {
     .pop();
 
   it('#app garde une hauteur dans un moteur qui ignore dvh', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     const hauteur = hauteurSurvivante(regleDe(css, '#app'));
     expect(hauteur, '#app doit déclarer une hauteur sans unité de viewport dynamique, '
       + 'sinon elle retombe à `auto` sur la cuisine et le salon').toBeDefined();
   });
 
   it('une hauteur de #app en pourcentage est bien resoluble : html et body la portent aussi', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     const hauteur = hauteurSurvivante(regleDe(css, '#app'));
     if (!hauteur?.endsWith('%')) return;   // un jour en unité absolue : rien à chaîner
     // Un pourcentage se résout contre le bloc conteneur ; si `html`/`body` n'ont pas de hauteur
@@ -1116,7 +1115,7 @@ describe('tâche 19 — étiquette, couleur et retour au doigt des nouvelles com
   });
 
   it('base.css désarme réellement le retour au doigt d\'une commande inerte', () => {
-    const css = readFileSync(join(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const css = readBaseCss();
     // `content: none` supprime la génération même de la boîte `::after` (jamais seulement son
     // opacité), même patron que `.ambiance.inactif` et `.vt-bouton.vt-attente`.
     expect(css).toMatch(/\.commande\.inerte::after\s*\{\s*content:\s*none;\s*\}/);
