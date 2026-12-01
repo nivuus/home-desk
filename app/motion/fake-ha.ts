@@ -24,6 +24,8 @@ export class FakeHomeAssistant {
   private readonly states = new Map<string, EntityState>();
   private socket: WebSocketRoute | undefined;
   private eventsSubscription: number | undefined;
+  /** The `subscribe_entities` subscriptions of the page, by request id, with the ids each names. */
+  private readonly entitySubscriptions = new Map<number, Set<string>>();
 
   /** `now` is read from the page, whose clock the test drives: a state stamped with the wall
    *  clock of the machine would look minutes old, or in the future, to the screen. */
@@ -35,20 +37,35 @@ export class FakeHomeAssistant {
     this.states.set(entity, { entity_id: entity, state, attributes, last_changed: at, last_updated: at });
   }
 
-  /** Changes a state as Home Assistant does: a `state_changed` event on the subscription. */
+  /** Changes a state as Home Assistant does: a `state_changed` event to a `subscribe_events`
+   *  subscription, and a compressed change (`c`) to every `subscribe_entities` subscription that
+   *  names the entity. */
   async push(entity: string, state: string, attributes: Record<string, unknown> = {}): Promise<void> {
-    if (this.socket === undefined || this.eventsSubscription === undefined) {
-      throw new Error('the page is not subscribed to state changes yet');
+    const watchers = [...this.entitySubscriptions].filter(([, ids]) => ids.has(entity)).map(([id]) => id);
+    if (this.socket === undefined || (this.eventsSubscription === undefined && watchers.length === 0)) {
+      throw new Error('the page is not subscribed to this entity yet');
     }
     const at = new Date(await this.now()).toISOString();
     const old = this.states.get(entity) ?? null;
     const next = { entity_id: entity, state, attributes: { ...old?.attributes, ...attributes },
                    last_changed: at, last_updated: at };
     this.states.set(entity, next);
-    this.socket.send(JSON.stringify({
-      id: this.eventsSubscription, type: 'event',
-      event: { event_type: 'state_changed', data: { entity_id: entity, old_state: old, new_state: next } },
-    }));
+    if (this.eventsSubscription !== undefined) {
+      this.socket.send(JSON.stringify({
+        id: this.eventsSubscription, type: 'event',
+        event: { event_type: 'state_changed', data: { entity_id: entity, old_state: old, new_state: next } },
+      }));
+    }
+    for (const id of watchers) {
+      this.socket.send(JSON.stringify({
+        id, type: 'event', event: { c: { [entity]: { '+': { s: state, a: attributes, lc: Date.parse(at) / 1000 } } } },
+      }));
+    }
+  }
+
+  /** A state as `subscribe_entities` compresses it (`as_compressed_state`, Home Assistant core). */
+  private static compressed(e: EntityState): { s: string; a: Record<string, unknown>; lc: number } {
+    return { s: e.state, a: e.attributes, lc: Date.parse(e.last_changed) / 1000 };
   }
 
   async attach(context: BrowserContext, bundle: Bundle): Promise<void> {
@@ -89,6 +106,21 @@ export class FakeHomeAssistant {
       case 'subscribe_events':
         if (m.event_type === 'state_changed') this.eventsSubscription = m.id as number;
         reply(null); return;
+      case 'subscribe_entities': {
+        const id = m.id as number;
+        const ids = new Set((m.entity_ids ?? []) as string[]);
+        this.entitySubscriptions.set(id, ids);
+        reply(null);
+        // Home Assistant's first event is the complete picture of the entities that exist.
+        const added = Object.fromEntries([...this.states.values()]
+          .filter((e) => ids.has(e.entity_id))
+          .map((e) => [e.entity_id, FakeHomeAssistant.compressed(e)]));
+        ws.send(JSON.stringify({ id, type: 'event', event: { a: added } }));
+        return;
+      }
+      // No language saved in the user's profile: the page falls back to the instance language.
+      case 'frontend/get_user_data': reply({ value: null }); return;
+      case 'get_config': reply({ language: 'en' }); return;
       case 'home_desk/ecran': reply(this.screen); return;
       case 'home_desk/maison': reply({ sources: [], appareils: [] }); return;
       case 'todo/item/list': reply({ items: [] }); return;

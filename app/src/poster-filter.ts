@@ -12,8 +12,10 @@
  *  readable on its own (a uniform luminance near 0.18 caps every text colour at 4.6:1), hence the
  *  dimming `tones.ts` adds only when the blurred poster still falls short. */
 
-/** The blur's standard deviation, in CSS px, the `blur()` filter's unit. */
-export const POSTER_BLUR_PX = 24;
+/** The blur's standard deviation, in CSS px, the `blur()` filter's unit. 24 until 2026-11-30, when
+ *  the owner asked for a poster that reads as a picture again: 12, with the dimming making up for
+ *  the edges the lighter blur leaves under the text. */
+export const POSTER_BLUR_PX = 12;
 
 /** How far the layer overhangs the card on each side. A blurred layer fades to transparent over
  *  about three standard deviations from its own edge; overhanging by that much keeps the fade
