@@ -6,12 +6,22 @@ updates:
       interval: weekly
     commit-message:
       prefix: "ci"
+  # The production dependencies of app/ (lit, tslib, dotlottie-web) are
+  # bundled into the tracked dist/ that the package ships. The shared release
+  # workflow releases only on fix, perf, refactor and feat subjects, so their
+  # bumps must be `fix(deps)`: titled `ci`, the dotlottie-web bump (#33)
+  # merged with a rebuilt dist/ and never reached a release. Development
+  # dependencies keep `chore(deps-dev)`. A toolchain bump that changes the
+  # build output turns the "dist/ matches a clean build" check red until a
+  # rebuilt dist/ is pushed; that push must then carry a releasable subject.
   - package-ecosystem: npm
     directory: "/app"
     schedule:
       interval: weekly
     commit-message:
-      prefix: "ci"
+      prefix: "fix"
+      prefix-development: "chore"
+      include: "scope"
   - package-ecosystem: pip
     directory: "/tests/composant"
     schedule:
