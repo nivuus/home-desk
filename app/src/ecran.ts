@@ -139,9 +139,9 @@ export const ECRANS: Record<'salon' | 'bureau' | 'cuisine', Ecran> = {
     // colonne se resserre). La rangée manquante est le remède retenu ; ni `combien()` ni le clamp
     // à 2 lignes de la synthèse n'ont été touchés. Budget mesuré après : 574 px sur 585, la valeur
     // que le projet sert déjà à `voiture` et `menage`.
-    // Ordre : les deux d'origine restent en tête, les deux ajoutées suivent. `ordreCommandes` ne
-    // remonte ici que « Chauffage » (mode `media`), déjà premier — aucune commande utile ne tombe
-    // donc hors de la coupe à deux, vérifié dans `tests/modes.test.ts`.
+    // Order: the two original ones stay first, the two added ones follow. `ordreCommandes` only
+    // raises « Chauffage » here (`media` mode), already first — so no useful command falls out of
+    // the cut to two, checked in `tests/modes-ordre.test.ts`.
     commandes: [
       { libelle: 'Chauffage', icone: 'flame', entite: 'climate.radiateur' },
       { libelle: 'Chambre', icone: 'bulb', entite: 'light.lumiere_chambre', service: ['light', 'toggle'] },
