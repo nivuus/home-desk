@@ -11,4 +11,4 @@ pytest-homeassistant==2026.11.3
 # The new harness no longer pulls integration libraries in by itself. The
 # MQTT tests (test_aspirateurs.py) load mqtt's config flow, which imports
 # hassio: its requirement, at the version hassio's manifest pins in 2026.11.3.
-aiohasupervisor==0.8.1
+aiohasupervisor==0.11.0
