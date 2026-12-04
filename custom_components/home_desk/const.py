@@ -67,6 +67,14 @@ WS_ANIMATION_DEMARREE = f"{DOMAIN}/animation/demarree"
 EVENT_ANIMATION_STARTED = f"{DOMAIN}_animation_started"
 # Upper bound of the id the tablet echoes (the service sends 32 hex digits).
 ANIMATION_ID_MAX = 64
+# `home_desk.fermer_ecran` closes the named walls like a cathode-ray tube
+# switching off (the picture collapses to a line), and the tablets subscribed
+# to `home_desk/fermetures` play it. Sent just BEFORE a screen is turned off:
+# once the backlight is off nothing can be drawn, and the matching opening is
+# played by the tablet itself when its page becomes visible again.
+SERVICE_FERMER_ECRAN = "fermer_ecran"
+WS_FERMETURES = f"{DOMAIN}/fermetures"
+SIGNAL_FERMETURE = f"{DOMAIN}_fermeture"
 
 # "Plus tard" (`plus_tard.py`): `home_desk/plus_tard` {"cle": ...} hides one
 # stack card on every tablet for SNOOZE_S seconds; `home_desk/plus_tard/

@@ -3,7 +3,8 @@ more tablets.
 
 The service takes a media-source id (what Home Assistant's `media` selector
 produces), resolves it to a signed URL, decides which player the tablet must
-use, and pushes `{url, type, duree, fond, id}` to the `home_desk/animations`
+use, and pushes `{url, type, duree, fond, transition, id}` to the
+`home_desk/animations`
 subscribers of each named screen (see `websocket.ws_animations`). `id` is
 fresh for each call and is also the service's response: the tablet echoes it
 through `home_desk/animation/demarree` once the medium is on screen, so an
@@ -36,7 +37,14 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from . import websocket
-from .const import DOMAIN, DUREE_MAX_S, SERVICE_JOUER_ANIMATION, SIGNAL_ANIMATION
+from .const import (
+    DOMAIN,
+    DUREE_MAX_S,
+    SERVICE_FERMER_ECRAN,
+    SERVICE_JOUER_ANIMATION,
+    SIGNAL_ANIMATION,
+    SIGNAL_FERMETURE,
+)
 
 # dotLottie (`.lottie`) is unknown to Python's `mimetypes`, and Home
 # Assistant's local media source asserts that every file it resolves HAS a
@@ -65,7 +73,16 @@ SCHEMA = vol.Schema(
         ),
         vol.Optional("duree"): vol.Coerce(float),
         vol.Optional("fond", default="noir"): vol.In(("noir", "transparent")),
+        # "tube": the tablet opens the animation from a line in the middle of
+        # the wall and collapses it back to that line at its end, like a
+        # cathode-ray tube -- drawn by the tablet, so it never depends on the
+        # medium's first and last frames being decoded in time.
+        vol.Optional("transition", default="aucune"): vol.In(("aucune", "tube")),
     }
+)
+
+SCHEMA_FERMER = vol.Schema(
+    {vol.Required("ecrans"): vol.All(cv.ensure_list, [cv.string], vol.Length(min=1))}
 )
 
 
@@ -129,14 +146,10 @@ def _duree_envoyee_ms(duree: float) -> int | None:
 async def _async_jouer(call: ServiceCall) -> ServiceResponse:
     """`home_desk.jouer_animation`: validates everything, then sends."""
     hass = call.hass
-    # Duplicates would play twice on the same wall: kept once, in order.
-    ecrans = list(dict.fromkeys(call.data["ecrans"]))
-    # The same lookup `home_desk/ecran` uses: a name the service accepts is,
-    # by construction, a name a tablet can load and subscribe to -- exact
-    # and case-sensitive.
-    inconnus = [nom for nom in ecrans if websocket.trouver_ecran(hass, nom) is None]
-    if inconnus:
-        raise ServiceValidationError(f"écran inconnu : {', '.join(inconnus)}")
+    # Duplicates would play twice on the same wall: kept once, in order. A
+    # name the service accepts is, by construction, a name a tablet can load
+    # and subscribe to.
+    ecrans = _ecrans_connus(hass, call.data["ecrans"])
 
     duree = call.data.get("duree")
     duree_ms = None if duree is None else _duree_envoyee_ms(duree)
@@ -162,6 +175,7 @@ async def _async_jouer(call: ServiceCall) -> ServiceResponse:
         "type": lecteur,
         "duree": duree_ms,
         "fond": call.data["fond"],
+        "transition": call.data["transition"],
         "id": uuid.uuid4().hex,
     }
     for nom in ecrans:
@@ -169,14 +183,36 @@ async def _async_jouer(call: ServiceCall) -> ServiceResponse:
     return {"id": charge["id"]}
 
 
+def _ecrans_connus(hass: HomeAssistant, noms: list[str]) -> list[str]:
+    """`noms` without duplicates, in order; refuses the whole call if one
+    names no screen -- the lookup `home_desk/ecran` uses, exact and
+    case-sensitive."""
+    ecrans = list(dict.fromkeys(noms))
+    inconnus = [nom for nom in ecrans if websocket.trouver_ecran(hass, nom) is None]
+    if inconnus:
+        raise ServiceValidationError(f"écran inconnu : {', '.join(inconnus)}")
+    return ecrans
+
+
+async def _async_fermer(call: ServiceCall) -> None:
+    """`home_desk.fermer_ecran`: the tablets of the named screens collapse
+    their picture to a line. Nothing else: turning the screen off stays the
+    caller's job, after the 300 ms the closing takes, and must not wait for
+    this -- a tablet that is frozen or reloading never answers."""
+    for nom in _ecrans_connus(call.hass, call.data["ecrans"]):
+        async_dispatcher_send(call.hass, SIGNAL_FERMETURE, nom)
+
+
 def async_setup_service(hass: HomeAssistant) -> None:
-    """Registers the service -- called by `__init__.async_setup_entry`."""
+    """Registers the services -- called by `__init__.async_setup_entry`."""
     hass.services.async_register(
         DOMAIN, SERVICE_JOUER_ANIMATION, _async_jouer, schema=SCHEMA,
         supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(DOMAIN, SERVICE_FERMER_ECRAN, _async_fermer, schema=SCHEMA_FERMER)
 
 
 def async_unload_service(hass: HomeAssistant) -> None:
     """The counterpart of `async_setup_service`, called by
     `__init__.async_unload_entry`."""
     hass.services.async_remove(DOMAIN, SERVICE_JOUER_ANIMATION)
+    hass.services.async_remove(DOMAIN, SERVICE_FERMER_ECRAN)

@@ -40,6 +40,7 @@ import type { DependancesDemarrage } from './boot/types';
 import { ScreenState } from './boot/state';
 import { wireScreen } from './boot/wiring';
 import { armerAnimations } from './boot/animation';
+import { armerTubeEcran } from './boot/screen-tube';
 import { chargerTaches, chargerMeteo, chargerAgenda } from './boot/loaders';
 import { loadLanguage as loadLanguageHA } from './boot/language';
 import { setLanguage } from './i18n';
@@ -205,6 +206,9 @@ export async function startWithScreen(
         // under (`home_desk/ecran` resolves it by exact match), the very name the service
         // targets. Same once-only guard as `wireScreen`: `abonner` is replayed on reconnection.
         armerAnimations(s.cx, piece.nom, s);
+        // Same guard and same reason: the wall's own tube (screen off and on) needs the mounted
+        // screen, and is armed once for the page's lifetime.
+        armerTubeEcran(s.cx, piece.nom, s);
         armerIntervalles();
         initialise = true;
       }

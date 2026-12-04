@@ -339,7 +339,9 @@ describe('navigation (nuit / toute la maison)', () => {
       const nbHashchange = () => posesWindow.mock.calls.filter(([type]) => type === 'hashchange').length;
       const nbPointerdown = () => posesDocument.mock.calls.filter(([type]) => type === 'pointerdown').length;
       expect(nbHashchange()).toBe(1);
-      expect(nbPointerdown()).toBe(1);
+      // Two, each set once: the sub-view return (`boot/wiring.ts`) and the touch that reopens a
+      // collapsed wall (`boot/screen-tube.ts`).
+      expect(nbPointerdown()).toBe(2);
 
       // Plusieurs redessins supplémentaires, déclenchés par de vrais changements d'état (comme
       // le ferait le websocket HA en continu) : aucun ne doit reposer un écouteur.
@@ -348,7 +350,7 @@ describe('navigation (nuit / toute la maison)', () => {
       emettre!({ entity_id: 'light.lumiere_salon', state: 'on', attributes: {} });
 
       expect(nbHashchange()).toBe(1);
-      expect(nbPointerdown()).toBe(1);
+      expect(nbPointerdown()).toBe(2);
     } finally {
       posesWindow.mockRestore();
       posesDocument.mockRestore();

@@ -451,6 +451,20 @@
         "fond": {
           "name": "Fond",
           "description": "« noir » masque l'écran derrière l'animation, « transparent » le laisse visible."
+        },
+        "transition": {
+          "name": "Transition",
+          "description": "« tube » ouvre l'animation depuis une ligne au centre de l'écran et l'y referme à la fin, comme un téléviseur à tube cathodique ; « aucune » la montre et la retire d'un coup."
+        }
+      }
+    },
+    "fermer_ecran": {
+      "name": "Fermer l'écran",
+      "description": "Les tablettes nommées réduisent leur image à une ligne au centre, comme un téléviseur à tube cathodique qui s'éteint (300 ms). N'éteint pas l'écran : appelez-le juste avant de l'éteindre. La tablette joue d'elle-même l'ouverture quand son écran se rallume.",
+      "fields": {
+        "ecrans": {
+          "name": "Écrans",
+          "description": "Noms des écrans (champ « nom » de chaque écran), écrits exactement comme celui de l'écran, majuscules comprises."
         }
       }
     }

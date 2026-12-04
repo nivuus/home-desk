@@ -172,6 +172,32 @@ automation:
     - condition: template
       value_template: '{{ to_off | count > 0 }}'
     then:
+    # The screens that are really going dark now: `to_off` also lists those
+    # already off, at every battery-temperature tick.
+    - variables:
+        closing: "{% set names = {'switch.tablette_salon_screen': 'Salon',
+                                  'switch.tablette_cuisine_screen': 'Cuisine',
+                                  'switch.tablette_bureau_screen': 'Bureau'} %}
+          {% set ns = namespace(lit=[]) %}
+          {% for sw in to_off if is_state(sw, 'on') %}{% set ns.lit = ns.lit + [names[sw]] %}{% endfor %}
+          {{ ns.lit }}"
+    # Cosmetic, and never in the way of turning the screens off: the tablets
+    # collapse their picture to a line (300 ms) before the backlight goes. A
+    # script started without waiting, so that a missing service (the
+    # integration unloaded, or Home Assistant just restarting) fails there,
+    # not here -- `continue_on_error` does not cover an unknown action.
+    - if:
+      - condition: template
+        value_template: '{{ closing | count > 0 }}'
+      then:
+      - action: script.turn_on
+        target:
+          entity_id: script.tablettes_fermer_ecran
+        data:
+          variables:
+            ecrans: '{{ closing }}'
+      - delay:
+          milliseconds: 350
     - action: switch.turn_off
       target:
         entity_id: '{{ to_off }}'
@@ -330,3 +356,21 @@ automation:
       theme: default
       dark: dark
 
+script:
+  # Started by « Tablettes - Allumage écran » just before it turns screens off:
+  # the named tablets collapse their picture to a line, like a cathode-ray tube
+  # switching off. A script of its own so that its failure never reaches the
+  # screen controller (see the comment there).
+  tablettes_fermer_ecran:
+    alias: Tablettes - Fermeture tube avant extinction
+    mode: parallel
+    fields:
+      ecrans:
+        required: true
+        selector:
+          text:
+            multiple: true
+    sequence:
+    - action: home_desk.fermer_ecran
+      data:
+        ecrans: '{{ ecrans }}'

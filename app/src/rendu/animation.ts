@@ -37,5 +37,8 @@ function media(enCours: AnimationEnCours, r: RappelsAnimation) {
 
 export function rendreAnimation(enCours: AnimationEnCours, r: RappelsAnimation) {
   const fond = enCours.animation.fond === 'noir' ? 'animation-noir' : '';
-  return keyed(enCours.jeton, html`<div class="animation ${fond}">${media(enCours, r)}</div>`);
+  // Starts as the line: `boot/animation.ts` opens it once the medium is really on screen.
+  const tube = enCours.animation.transition === 'tube' ? 'animation-tube' : '';
+  return keyed(enCours.jeton,
+    html`<div class="animation ${fond} ${tube}">${media(enCours, r)}</div>`);
 }

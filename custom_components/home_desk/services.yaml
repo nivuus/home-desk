@@ -41,3 +41,19 @@ jouer_animation:
           options:
             - noir
             - transparent
+    transition:
+      required: false
+      default: aucune
+      selector:
+        select:
+          options:
+            - aucune
+            - tube
+fermer_ecran:
+  fields:
+    ecrans:
+      required: true
+      example: ["Salon"]
+      selector:
+        text:
+          multiple: true

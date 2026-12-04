@@ -451,6 +451,20 @@
         "fond": {
           "name": "Background",
           "description": "\"noir\" (black) hides the screen behind the animation, \"transparent\" leaves it visible."
+        },
+        "transition": {
+          "name": "Transition",
+          "description": "\"tube\" opens the animation from a line in the middle of the screen and collapses it back there at its end, like a cathode-ray tube TV; \"aucune\" (none) shows and removes it at once."
+        }
+      }
+    },
+    "fermer_ecran": {
+      "name": "Close screen",
+      "description": "The named tablets collapse their picture to a line in the middle, like a cathode-ray tube TV switching off (300 ms). Does not turn the screen off: call it just before turning it off. The tablet plays the opening by itself when its screen comes back on.",
+      "fields": {
+        "ecrans": {
+          "name": "Screens",
+          "description": "Names of the screens (the \"nom\" field of each screen), written exactly like the screen's, capitals included."
         }
       }
     }
