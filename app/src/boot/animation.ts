@@ -30,7 +30,7 @@ const COMMANDE = 'home_desk/animations';
  *  DEMARREE`), relayed there as the `home_desk_animation_started` event. An automation that
  *  starts a device in step with the film waits for it: fetching and starting a medium on a wall
  *  tablet takes a time that varies by hundreds of milliseconds from one push to the next. */
-const DEMARREE = 'home_desk/animation/demarree';
+const STARTED_COMMAND = 'home_desk/animation/demarree';
 
 /** Subscribes this screen to its animations, places the overlay's host and arms the first-touch
  *  cut. Called ONCE for the lifetime of the page (`startWithScreen`, under its `initialise`
@@ -87,11 +87,11 @@ function lancer(s: ScreenState, a: Animation, nomEcran: string): void {
   // two, so a video or a Lottie without `duree` that never ends still leaves the wall.
   s.minuteurAnimation = s.d.minuteurFn(() => terminerAnimation(s, jeton), dureeEffective(a));
   peindreCalque(s);
-  let signale = false;
+  let reported = false;
   startMedia(s, jeton, () => {
-    if (signale) return;   // a Lottie may emit `play` more than once
-    signale = true;
-    signalerDemarrage(s, jeton, nomEcran);
+    if (reported) return;   // a Lottie may emit `play` more than once
+    reported = true;
+    reportStart(s, jeton, nomEcran);
   });
 }
 
@@ -99,16 +99,16 @@ function lancer(s: ScreenState, a: Animation, nomEcran: string): void {
  *  animation (`lancer` guards it), and never for a replaced one: its late `playing`
  *  would start a device in step with a film no longer shown. A refusal is logged, not retried:
  *  the instant is gone, and the film itself plays on. */
-function signalerDemarrage(s: ScreenState, jeton: number, nomEcran: string): void {
+function reportStart(s: ScreenState, jeton: number, nomEcran: string): void {
   const a = s.animation;
   if (a === null || a.jeton !== jeton || a.animation.id === null) return;
-  s.cx.envoyerCommande({ type: DEMARREE, nom: nomEcran, animation: a.animation.id })
+  s.cx.envoyerCommande({ type: STARTED_COMMAND, nom: nomEcran, animation: a.animation.id })
     .catch((err: unknown) => console.error('home-desk: the animation start could not be reported', err));
 }
 
-/** Starts the medium that `peindreCalque` has just put on screen; `demarre` is called once, when
+/** Starts the medium that `peindreCalque` has just put on screen; `shown` is called once, when
  *  its first frame is really shown. */
-function startMedia(s: ScreenState, jeton: number, demarre: () => void): void {
+function startMedia(s: ScreenState, jeton: number, shown: () => void): void {
   const a = s.animation?.animation;
   if (!a) return;
   switch (a.type) {
@@ -120,7 +120,7 @@ function startMedia(s: ScreenState, jeton: number, demarre: () => void): void {
       }
       // `playing`, not the resolution of `play()`: that promise resolves when playback is
       // ALLOWED, `playing` when frames actually advance on screen.
-      video.addEventListener('playing', demarre, { once: true });
+      video.addEventListener('playing', shown, { once: true });
       // `autoplay` alone fails SILENTLY when the browser refuses it (autoplay policy, codec): an
       // explicit `play()` is the only way to learn it and close instead of holding a black veil.
       // `Promise.resolve().then` so that an engine whose `play()` returns nothing still works.
@@ -131,8 +131,8 @@ function startMedia(s: ScreenState, jeton: number, demarre: () => void): void {
     case 'image': {
       // Nothing to start (the timer ends it): on screen once decoded.
       const img = s.hoteAnimation.querySelector<HTMLImageElement>('.animation img');
-      if (img?.complete && img.naturalWidth > 0) demarre();
-      else img?.addEventListener('load', demarre, { once: true });
+      if (img?.complete && img.naturalWidth > 0) shown();
+      else img?.addEventListener('load', shown, { once: true });
       return;
     }
     case 'lottie': {
@@ -149,7 +149,7 @@ function startMedia(s: ScreenState, jeton: number, demarre: () => void): void {
           if (s.animation?.jeton !== jeton) return;
           const lecteur = new DotLottie({ canvas, src: a.url, autoplay: true, loop: false });
           s.lecteurLottie = lecteur;
-          lecteur.addEventListener('play', demarre);
+          lecteur.addEventListener('play', shown);
           lecteur.addEventListener('complete', () => terminerAnimation(s, jeton));
           lecteur.addEventListener('loadError', (ev) =>
             echouer(s, jeton, 'the Lottie animation could not be loaded', ev.error));

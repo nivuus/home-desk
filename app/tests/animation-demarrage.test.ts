@@ -10,9 +10,9 @@ import {
   VIDEO, IMAGE, LOTTIE, FauxLottie, erreur, monter, calque, pousserAnimation,
 } from './animation-aides';
 
-const DEMARREE = 'home_desk/animation/demarree';
+const STARTED_COMMAND = 'home_desk/animation/demarree';
 const signaux = (m: Awaited<ReturnType<typeof monter>>) =>
-  m.envoyerCommande.mock.calls.map(([c]) => c).filter((c) => c.type === DEMARREE);
+  m.envoyerCommande.mock.calls.map(([c]) => c).filter((c) => c.type === STARTED_COMMAND);
 
 describe('the animation start signal', () => {
   it('a video reports its id once, on `playing`, not before', async () => {
@@ -24,7 +24,7 @@ describe('the animation start signal', () => {
     video.dispatchEvent(new Event('playing'));
     video.dispatchEvent(new Event('playing'));   // a stall and resume plays again
     await vider();
-    expect(signaux(m)).toEqual([{ type: DEMARREE, nom: ECRANS.cuisine.nom, animation: 'f1' }]);
+    expect(signaux(m)).toEqual([{ type: STARTED_COMMAND, nom: ECRANS.cuisine.nom, animation: 'f1' }]);
   });
 
   it('without an id (an older component) nothing is reported', async () => {
