@@ -1,4 +1,4 @@
-"""The transport: eight websocket commands, and nothing else.
+"""The transport: nine websocket commands, and nothing else.
 
 This module is what finally lets a tablet receive its configuration --
 tasks 1 to 7 only delivered the INPUT side (the integration, its sections,
@@ -54,6 +54,10 @@ automation that wants a device in step with the film needs that instant,
 not a guess at it. The screen must exist; the id is not checked against
 what was sent (nothing is kept per call), it only has to look like one.
 
+`home_desk/fermetures` { "nom": "salon" } -> a SUBSCRIPTION: one empty
+`event` message each time `home_desk.fermer_ecran` names that screen -- the
+tablet collapses its picture to a line before its screen is turned off.
+
 `home_desk/maison` -> {"sources": [...], "appareils": [...]}: the media
 sources and the appliances shared by the whole house (the house subentry,
 `maison.py`), validated on read by `schema.validate_house` like a screen;
@@ -66,7 +70,7 @@ every tablet for two hours, and `home_desk/plus_tard/abonner` is the
 subscription to the active set (`plus_tard.py`). House-wide, so neither
 takes a screen name.
 
-All eight commands are registered by `__init__.async_setup_entry`; the
+All nine commands are registered by `__init__.async_setup_entry`; the
 `EVENEMENT_CHANGEMENT` event is fired by an ENTRY UPDATE LISTENER, not by
 a call from this module -- see `__init__.py`.
 """
@@ -91,6 +95,7 @@ from .const import (
     EVENEMENT_CHANGEMENT,
     EVENT_ANIMATION_STARTED,
     SIGNAL_ANIMATION,
+    SIGNAL_FERMETURE,
     SUBENTRY_HOUSE,
     VERSION_CONFIG,
     WS_ABONNER,
@@ -98,6 +103,7 @@ from .const import (
     WS_ANIMATIONS,
     WS_ECRAN,
     WS_ECRANS,
+    WS_FERMETURES,
     WS_MAISON,
     WS_PLUS_TARD,
     WS_PLUS_TARD_ABONNER,
@@ -318,6 +324,28 @@ def ws_animations(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(
         hass, SIGNAL_ANIMATION, _relayer)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_FERMETURES,
+        vol.Required("nom"): str,
+    }
+)
+@callback
+def ws_fermetures(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """`home_desk/fermetures`: relays `home_desk.fermer_ecran` to the screen
+    `nom` only, with the same bookkeeping as `ws_animations`."""
+    nom = msg["nom"]
+
+    @callback
+    def _relayer(cible: str) -> None:
+        if cible == nom:
+            connection.send_message(websocket_api.event_message(msg["id"], {}))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(
+        hass, SIGNAL_FERMETURE, _relayer)
     connection.send_result(msg["id"])
 
 

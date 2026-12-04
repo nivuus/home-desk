@@ -10,6 +10,8 @@
 
 export type TypeAnimation = 'video' | 'image' | 'lottie';
 export type FondAnimation = 'noir' | 'transparent';
+/** `tube`: the overlay springs from a line in the middle and collapses back to it (`tube.ts`). */
+export type TransitionAnimation = 'aucune' | 'tube';
 
 /** The wire payload of one `home_desk/animations` event, as the component sends it
  *  (`animations.py`): `duree` is in milliseconds, `null` meaning "play once to its end". `id`
@@ -21,6 +23,7 @@ export type Animation = {
   type: TypeAnimation;
   duree: number | null;
   fond: FondAnimation;
+  transition: TransitionAnimation;
   id: string | null;
 };
 
@@ -31,11 +34,12 @@ export const DUREE_MAX_MS = 120_000;
 
 const TYPES: readonly TypeAnimation[] = ['video', 'image', 'lottie'];
 const FONDS: readonly FondAnimation[] = ['noir', 'transparent'];
+const TRANSITIONS: readonly TransitionAnimation[] = ['aucune', 'tube'];
 
 /** Reads an event of the subscription. Returns `null` for anything that is not exactly the
  *  component's payload: a malformed event is refused here rather than half-played. */
 export function lireAnimation(evt: Record<string, unknown>): Animation | null {
-  const { url, type, duree, fond, id } = evt;
+  const { url, type, duree, fond, transition, id } = evt;
   if (typeof url !== 'string' || url === '') return null;
   if (!TYPES.includes(type as TypeAnimation)) return null;
   if (!FONDS.includes(fond as FondAnimation)) return null;
@@ -44,8 +48,13 @@ export function lireAnimation(evt: Record<string, unknown>): Animation | null {
   }
   // Absent is allowed (an older component); present, it must be a usable id.
   if (id !== undefined && !(typeof id === 'string' && id !== '')) return null;
+  // Absent (an older component) is no transition; present, it must be one this screen knows.
+  if (transition !== undefined && !TRANSITIONS.includes(transition as TransitionAnimation)) {
+    return null;
+  }
   return {
-    url, type: type as TypeAnimation, duree, fond: fond as FondAnimation, id: id ?? null,
+    url, type: type as TypeAnimation, duree, fond: fond as FondAnimation,
+    transition: (transition ?? 'aucune') as TransitionAnimation, id: id ?? null,
   };
 }
 

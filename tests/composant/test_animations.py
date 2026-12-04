@@ -100,7 +100,8 @@ async def test_salon_recoit_la_video_et_la_cuisine_rien(hass, client_non_admin, 
     assert msg["event"]["type"] == "video"
     assert msg["event"]["duree"] is None and msg["event"]["fond"] == "noir"
     assert msg["event"]["url"].startswith("/media/local/animations/a.webm?authSig=")
-    assert set(msg["event"]) == {"url", "type", "duree", "fond", "id"}
+    assert set(msg["event"]) == {"url", "type", "duree", "fond", "transition", "id"}
+    assert msg["event"]["transition"] == "aucune"
     await _rien_recu(cuisine_client)
 
 
@@ -144,6 +145,8 @@ async def test_deux_ecrans_recoivent_la_meme_animation(hass, client_non_admin, e
                      ServiceValidationError, id="duree-nan"),
         pytest.param({"ecrans": ["salon"], "media": _media("a.webm"), "fond": "rouge"},
                      vol.Invalid, id="fond-inconnu"),
+        pytest.param({"ecrans": ["salon"], "media": _media("a.webm"), "transition": "fondu"},
+                     vol.Invalid, id="transition-inconnue"),
     ],
 )
 async def test_un_appel_refuse_n_envoie_rien(hass, tablette, ecrans, donnees, erreur):
@@ -239,6 +242,14 @@ async def test_le_fond_transparent_est_transmis(hass, tablette, ecrans):
     await _jouer(hass, ecrans=["salon"], media=_media("a.webm"), fond="transparent")
 
     assert (await tablette.receive_json())["event"]["fond"] == "transparent"
+
+
+async def test_la_transition_tube_est_transmise(hass, tablette, ecrans):
+    await _abonner(tablette, "salon")
+
+    await _jouer(hass, ecrans=["salon"], media=_media("a.webm"), transition="tube")
+
+    assert (await tablette.receive_json())["event"]["transition"] == "tube"
 
 
 async def test_le_service_est_ouvert_a_un_non_administrateur(

@@ -1369,3 +1369,8 @@ body {
 }
 .animation-noir { background: #000; }
 .animation-media { width: 100%; height: 100%; object-fit: contain; }
+/* `transition: tube` (`tube.ts`): the overlay waits as a line until its medium is on screen. */
+.animation-tube { clip-path: inset(calc(50% - 1px) 0); }
+/* The whole wall while it collapses to the line or springs from it (`boot/screen-tube.ts`):
+   around the line, black — a screen switching off, whatever the theme's background. */
+html.tube-ecran, html.tube-ecran body { background: #000; }

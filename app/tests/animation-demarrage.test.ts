@@ -3,9 +3,10 @@
 /** The "on screen now" signal (`home_desk/animation/demarree`): sent once, when the medium's first
  *  frame is really shown, with the id of the call — so that an automation can start a device in
  *  step with the film instead of after a guessed delay. */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ECRANS } from '../src/ecran';
 import { vider } from './aides';
+import { LIGNE, PLEIN } from '../src/tube';
 import {
   VIDEO, IMAGE, LOTTIE, FauxLottie, erreur, monter, calque, pousserAnimation,
 } from './animation-aides';
@@ -73,5 +74,28 @@ describe('the animation start signal', () => {
     expect(erreur).toHaveBeenCalledWith(
       'home-desk: the animation start could not be reported', expect.anything());
     expect(calque(m)).not.toBeNull();
+  });
+});
+
+describe('the tube transition of an animation', () => {
+  it('waits as the line, opens once on screen, and collapses back at its end', async () => {
+    const animate = vi.spyOn(Element.prototype, 'animate').mockImplementation(() =>
+      ({ finished: new Promise(() => {}), cancel() {} }) as unknown as Animation);
+    try {
+      const m = await monter();
+      await pousserAnimation(m, { ...VIDEO, id: 't1', transition: 'tube' });
+      const calqueTube = calque(m)!;
+      expect(calqueTube.classList.contains('animation-tube')).toBe(true);
+      const sur = () => animate.mock.contexts.filter((el) => el === calqueTube).length;
+      expect(sur()).toBe(0);
+
+      calqueTube.querySelector('video')!.dispatchEvent(new Event('playing'));
+      expect(sur()).toBe(1);
+      calqueTube.querySelector('video')!.dispatchEvent(new Event('ended'));
+      const fin = animate.mock.calls[animate.mock.calls.length - 1]!;
+      expect(fin[0]).toEqual([{ clipPath: PLEIN }, { clipPath: LIGNE }]);
+    } finally {
+      animate.mockRestore();
+    }
   });
 });

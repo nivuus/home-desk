@@ -8,7 +8,7 @@ import {
   type Animation, type EtatAnimation,
 } from '../src/animation';
 
-const video = { url: '/media/local/animations/foudre.webm', type: 'video', duree: null, fond: 'noir', id: 'f1' };
+const video = { url: '/media/local/animations/foudre.webm', type: 'video', duree: null, fond: 'noir', transition: 'aucune', id: 'f1' };
 
 describe('lireAnimation', () => {
   it('accepts the three types as the component sends them', () => {
@@ -113,5 +113,14 @@ describe('lireAnimation: the id of the call', () => {
     expect(lireAnimation({ ...video, id: '' })).toBeNull();
     expect(lireAnimation({ ...video, id: 42 })).toBeNull();
     expect(lireAnimation({ ...video, id: null })).toBeNull();
+  });
+});
+
+describe('lireAnimation: the transition', () => {
+  it('reads an absent transition as none, keeps tube, refuses an unknown one', () => {
+    const { transition: _, ...sansTransition } = video;
+    expect(lireAnimation(sansTransition)!.transition).toBe('aucune');
+    expect(lireAnimation({ ...video, transition: 'tube' })!.transition).toBe('tube');
+    expect(lireAnimation({ ...video, transition: 'fondu' })).toBeNull();
   });
 });

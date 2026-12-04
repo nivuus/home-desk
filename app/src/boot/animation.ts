@@ -20,6 +20,7 @@ import {
 } from '../animation';
 import { rendreAnimation } from '../rendu/animation';
 import { EFFET_SORTIE, SORTIE_MS } from '../mouvement/grammaire';
+import { ouvrirTube, fermerTube } from '../tube';
 import type { AbonnableEvenements } from '../rechargement';
 import type { ScreenState } from './state';
 
@@ -91,8 +92,17 @@ function lancer(s: ScreenState, a: Animation, nomEcran: string): void {
   startMedia(s, jeton, () => {
     if (reported) return;   // a Lottie may emit `play` more than once
     reported = true;
+    openTube(s, jeton);
     reportStart(s, jeton, nomEcran);
   });
+}
+
+/** Springs a `tube` overlay from its line, once its medium is on screen: opened earlier, it
+ *  would show an empty black frame while the medium loads. */
+function openTube(s: ScreenState, jeton: number): void {
+  if (s.animation?.jeton !== jeton || s.animation.animation.transition !== 'tube') return;
+  const calque = s.hoteAnimation.querySelector('.animation');
+  if (calque !== null) ouvrirTube(calque);
 }
 
 /** Tells Home Assistant that the animation started under `jeton` is on screen. Once per
@@ -178,6 +188,7 @@ type Sortie = 'fondu' | 'net';
 
 /** Closes the animation started under `jeton` — nothing when the token is stale. */
 export function terminerAnimation(s: ScreenState, jeton: number, sortie: Sortie = 'fondu'): void {
+  const tube = s.animation?.jeton === jeton && s.animation.animation.transition === 'tube';
   if (!fermerAnimation(s, jeton)) return;
   arreterMinuteur(s);
   const calque = s.hoteAnimation.querySelector<HTMLElement>('.animation');
@@ -190,7 +201,8 @@ export function terminerAnimation(s: ScreenState, jeton: number, sortie: Sortie 
   // control underneath (the layer is `pointer-events: none` anyway) and a new animation may
   // replace this one. The player is kept until the fade ends, so a Lottie fades on its last frame
   // rather than on a cleared canvas.
-  const fondu = calque.animate([{ opacity: 1 }, { opacity: 0 }],
+  // A `tube` animation collapses back to its line instead of fading.
+  const fondu = tube ? fermerTube(calque) : calque.animate([{ opacity: 1 }, { opacity: 0 }],
     { duration: SORTIE_MS, easing: EFFET_SORTIE, fill: 'forwards' });
   const acheve = (): void => {
     // Something replaced it during the fade: that animation owns the host and the player now.
