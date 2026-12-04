@@ -12,12 +12,16 @@ export type TypeAnimation = 'video' | 'image' | 'lottie';
 export type FondAnimation = 'noir' | 'transparent';
 
 /** The wire payload of one `home_desk/animations` event, as the component sends it
- *  (`animations.py`): `duree` is in milliseconds, `null` meaning "play once to its end". */
+ *  (`animations.py`): `duree` is in milliseconds, `null` meaning "play once to its end". `id`
+ *  names this one call; the tablet echoes it through `home_desk/animation/demarree` once the
+ *  medium is really on screen (`boot/animation.ts`). `null` when the component predates it:
+ *  the animation plays, nothing is reported. */
 export type Animation = {
   url: string;
   type: TypeAnimation;
   duree: number | null;
   fond: FondAnimation;
+  id: string | null;
 };
 
 /** The cap every animation obeys, whatever its type or its `duree` (the service refuses more than
@@ -31,14 +35,18 @@ const FONDS: readonly FondAnimation[] = ['noir', 'transparent'];
 /** Reads an event of the subscription. Returns `null` for anything that is not exactly the
  *  component's payload: a malformed event is refused here rather than half-played. */
 export function lireAnimation(evt: Record<string, unknown>): Animation | null {
-  const { url, type, duree, fond } = evt;
+  const { url, type, duree, fond, id } = evt;
   if (typeof url !== 'string' || url === '') return null;
   if (!TYPES.includes(type as TypeAnimation)) return null;
   if (!FONDS.includes(fond as FondAnimation)) return null;
   if (duree !== null && !(typeof duree === 'number' && Number.isFinite(duree) && duree > 0)) {
     return null;
   }
-  return { url, type: type as TypeAnimation, duree, fond: fond as FondAnimation };
+  // Absent is allowed (an older component); present, it must be a usable id.
+  if (id !== undefined && !(typeof id === 'string' && id !== '')) return null;
+  return {
+    url, type: type as TypeAnimation, duree, fond: fond as FondAnimation, id: id ?? null,
+  };
 }
 
 /** How long the overlay may stay at most: its `duree` when it has one, never more than the cap. */

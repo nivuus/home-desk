@@ -3,8 +3,11 @@ more tablets.
 
 The service takes a media-source id (what Home Assistant's `media` selector
 produces), resolves it to a signed URL, decides which player the tablet must
-use, and pushes `{url, type, duree, fond}` to the `home_desk/animations`
-subscribers of each named screen (see `websocket.ws_animations`).
+use, and pushes `{url, type, duree, fond, id}` to the `home_desk/animations`
+subscribers of each named screen (see `websocket.ws_animations`). `id` is
+fresh for each call and is also the service's response: the tablet echoes it
+through `home_desk/animation/demarree` once the medium is on screen, so an
+automation can wait for ITS film to start (`websocket.ws_animation_demarree`).
 
 Everything that can be checked here is checked BEFORE anything is sent: an
 unknown screen refuses the whole call, not only its share of it, and so does
@@ -21,12 +24,13 @@ from __future__ import annotations
 import math
 import mimetypes
 from pathlib import Path
+import uuid
 
 import voluptuous as vol
 
 from homeassistant.components import media_source
 from homeassistant.components.media_player.browse_media import async_process_play_media_url
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -122,7 +126,7 @@ def _duree_envoyee_ms(duree: float) -> int | None:
     return duree_ms if 0 < duree_ms <= DUREE_MAX_S * 1000 else None
 
 
-async def _async_jouer(call: ServiceCall) -> None:
+async def _async_jouer(call: ServiceCall) -> ServiceResponse:
     """`home_desk.jouer_animation`: validates everything, then sends."""
     hass = call.hass
     # Duplicates would play twice on the same wall: kept once, in order.
@@ -158,14 +162,18 @@ async def _async_jouer(call: ServiceCall) -> None:
         "type": lecteur,
         "duree": duree_ms,
         "fond": call.data["fond"],
+        "id": uuid.uuid4().hex,
     }
     for nom in ecrans:
         async_dispatcher_send(hass, SIGNAL_ANIMATION, nom, charge)
+    return {"id": charge["id"]}
 
 
 def async_setup_service(hass: HomeAssistant) -> None:
     """Registers the service -- called by `__init__.async_setup_entry`."""
-    hass.services.async_register(DOMAIN, SERVICE_JOUER_ANIMATION, _async_jouer, schema=SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_JOUER_ANIMATION, _async_jouer, schema=SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL)
 
 
 def async_unload_service(hass: HomeAssistant) -> None:

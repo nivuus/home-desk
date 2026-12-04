@@ -1,4 +1,4 @@
-"""The transport: seven websocket commands, and nothing else.
+"""The transport: eight websocket commands, and nothing else.
 
 This module is what finally lets a tablet receive its configuration --
 tasks 1 to 7 only delivered the INPUT side (the integration, its sections,
@@ -46,6 +46,14 @@ message `{url, type, duree, fond}` each time `home_desk.jouer_animation`
 names that screen (see `animations.py`). Same door and same bookkeeping as
 `home_desk/abonner`, fed by a dispatcher signal rather than a bus event.
 
+`home_desk/animation/demarree` { "nom": "salon", "animation": id } -> fires
+`home_desk_animation_started` {ecran, id} on the bus: the tablet saying the
+animation `id` is on screen now. The other direction of the same door: the
+tablet cannot fire a bus event itself (a non-admin user may not), and an
+automation that wants a device in step with the film needs that instant,
+not a guess at it. The screen must exist; the id is not checked against
+what was sent (nothing is kept per call), it only has to look like one.
+
 `home_desk/maison` -> {"sources": [...], "appareils": [...]}: the media
 sources and the appliances shared by the whole house (the house subentry,
 `maison.py`), validated on read by `schema.validate_house` like a screen;
@@ -58,7 +66,7 @@ every tablet for two hours, and `home_desk/plus_tard/abonner` is the
 subscription to the active set (`plus_tard.py`). House-wide, so neither
 takes a screen name.
 
-All seven commands are registered by `__init__.async_setup_entry`; the
+All eight commands are registered by `__init__.async_setup_entry`; the
 `EVENEMENT_CHANGEMENT` event is fired by an ENTRY UPDATE LISTENER, not by
 a call from this module -- see `__init__.py`.
 """
@@ -75,15 +83,18 @@ from homeassistant.util import dt as dt_util
 
 from . import garde_ecran, plus_tard, schema
 from .const import (
+    ANIMATION_ID_MAX,
     DOMAIN,
     ERROR_SCREEN_CORRUPT,
     ERROR_SCREEN_NOT_FOUND,
     ERROR_VERSION_UNKNOWN,
     EVENEMENT_CHANGEMENT,
+    EVENT_ANIMATION_STARTED,
     SIGNAL_ANIMATION,
     SUBENTRY_HOUSE,
     VERSION_CONFIG,
     WS_ABONNER,
+    WS_ANIMATION_DEMARREE,
     WS_ANIMATIONS,
     WS_ECRAN,
     WS_ECRANS,
@@ -307,6 +318,30 @@ def ws_animations(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(
         hass, SIGNAL_ANIMATION, _relayer)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_ANIMATION_DEMARREE,
+        vol.Required("nom"): str,
+        # Not "id": that key is the websocket message's own id.
+        vol.Required("animation"): vol.All(str, vol.Length(min=1, max=ANIMATION_ID_MAX)),
+    }
+)
+@callback
+def ws_animation_demarree(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict,
+) -> None:
+    """`home_desk/animation/demarree`: relays the tablet's "on screen now"
+    as `EVENT_ANIMATION_STARTED`, under the caller's context."""
+    if trouver_ecran(hass, msg["nom"]) is None:
+        connection.send_error(
+            msg["id"], ERROR_SCREEN_NOT_FOUND, f"unknown screen {msg['nom']!r}")
+        return
+    hass.bus.async_fire(
+        EVENT_ANIMATION_STARTED, {"ecran": msg["nom"], "id": msg["animation"]},
+        context=connection.context(msg))
     connection.send_result(msg["id"])
 
 

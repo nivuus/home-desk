@@ -26,6 +26,11 @@ import type { ScreenState } from './state';
 /** The integration's subscription command, written on both sides like `home_desk/abonner` (see
  *  `rechargement.ts`): on the Python side it is computed (`const.WS_ANIMATIONS`). */
 const COMMANDE = 'home_desk/animations';
+/** The command that tells Home Assistant an animation is on screen NOW (`const.WS_ANIMATION_
+ *  DEMARREE`), relayed there as the `home_desk_animation_started` event. An automation that
+ *  starts a device in step with the film waits for it: fetching and starting a medium on a wall
+ *  tablet takes a time that varies by hundreds of milliseconds from one push to the next. */
+const STARTED_COMMAND = 'home_desk/animation/demarree';
 
 /** Subscribes this screen to its animations, places the overlay's host and arms the first-touch
  *  cut. Called ONCE for the lifetime of the page (`startWithScreen`, under its `initialise`
@@ -67,11 +72,11 @@ export function armerAnimations(cx: AbonnableEvenements, nomEcran: string, s: Sc
     // Reduced motion (`prefers-reduced-motion` or `?mouvement=aucun`): nothing is played at all
     // — no overlay, no timer, and above all no invisible layer swallowing the next touch.
     if (s.niveauInitial === 'aucun') return;
-    lancer(s, a);
+    lancer(s, a, nomEcran);
   });
 }
 
-function lancer(s: ScreenState, a: Animation): void {
+function lancer(s: ScreenState, a: Animation, nomEcran: string): void {
   // Replacing: the previous animation's timer goes with it (same discipline as `armerRetour`,
   // `boot/wiring.ts`) — its token would make it a no-op anyway, but nothing should keep running
   // for an animation that is gone.
@@ -82,11 +87,28 @@ function lancer(s: ScreenState, a: Animation): void {
   // two, so a video or a Lottie without `duree` that never ends still leaves the wall.
   s.minuteurAnimation = s.d.minuteurFn(() => terminerAnimation(s, jeton), dureeEffective(a));
   peindreCalque(s);
-  startMedia(s, jeton);
+  let reported = false;
+  startMedia(s, jeton, () => {
+    if (reported) return;   // a Lottie may emit `play` more than once
+    reported = true;
+    reportStart(s, jeton, nomEcran);
+  });
 }
 
-/** Starts the medium that `peindreCalque` has just put on screen. */
-function startMedia(s: ScreenState, jeton: number): void {
+/** Tells Home Assistant that the animation started under `jeton` is on screen. Once per
+ *  animation (`lancer` guards it), and never for a replaced one: its late `playing`
+ *  would start a device in step with a film no longer shown. A refusal is logged, not retried:
+ *  the instant is gone, and the film itself plays on. */
+function reportStart(s: ScreenState, jeton: number, nomEcran: string): void {
+  const a = s.animation;
+  if (a === null || a.jeton !== jeton || a.animation.id === null) return;
+  s.cx.envoyerCommande({ type: STARTED_COMMAND, nom: nomEcran, animation: a.animation.id })
+    .catch((err: unknown) => console.error('home-desk: the animation start could not be reported', err));
+}
+
+/** Starts the medium that `peindreCalque` has just put on screen; `shown` is called once, when
+ *  its first frame is really shown. */
+function startMedia(s: ScreenState, jeton: number, shown: () => void): void {
   const a = s.animation?.animation;
   if (!a) return;
   switch (a.type) {
@@ -96,6 +118,9 @@ function startMedia(s: ScreenState, jeton: number): void {
         echouer(s, jeton, 'the video element was not rendered', a.url);
         return;
       }
+      // `playing`, not the resolution of `play()`: that promise resolves when playback is
+      // ALLOWED, `playing` when frames actually advance on screen.
+      video.addEventListener('playing', shown, { once: true });
       // `autoplay` alone fails SILENTLY when the browser refuses it (autoplay policy, codec): an
       // explicit `play()` is the only way to learn it and close instead of holding a black veil.
       // `Promise.resolve().then` so that an engine whose `play()` returns nothing still works.
@@ -103,8 +128,13 @@ function startMedia(s: ScreenState, jeton: number): void {
         .catch((err: unknown) => echouer(s, jeton, 'the video could not be played', err));
       return;
     }
-    case 'image':
-      return;   // nothing to start: the timer ends it
+    case 'image': {
+      // Nothing to start (the timer ends it): on screen once decoded.
+      const img = s.hoteAnimation.querySelector<HTMLImageElement>('.animation img');
+      if (img?.complete && img.naturalWidth > 0) shown();
+      else img?.addEventListener('load', shown, { once: true });
+      return;
+    }
     case 'lottie': {
       const canvas = s.hoteAnimation.querySelector<HTMLCanvasElement>('.animation canvas');
       if (!canvas) {
@@ -119,6 +149,7 @@ function startMedia(s: ScreenState, jeton: number): void {
           if (s.animation?.jeton !== jeton) return;
           const lecteur = new DotLottie({ canvas, src: a.url, autoplay: true, loop: false });
           s.lecteurLottie = lecteur;
+          lecteur.addEventListener('play', shown);
           lecteur.addEventListener('complete', () => terminerAnimation(s, jeton));
           lecteur.addEventListener('loadError', (ev) =>
             echouer(s, jeton, 'the Lottie animation could not be loaded', ev.error));
