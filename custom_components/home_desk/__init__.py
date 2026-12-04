@@ -106,6 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     websocket_api.async_register_command(hass, websocket.ws_maison)
     websocket_api.async_register_command(hass, websocket.ws_abonner)
     websocket_api.async_register_command(hass, websocket.ws_animations)
+    websocket_api.async_register_command(hass, websocket.ws_animation_demarree)
     websocket_api.async_register_command(hass, aspirateurs.ws_aspirateurs)
     websocket_api.async_register_command(hass, aspirateurs.ws_aspirer)
     websocket_api.async_register_command(hass, websocket.ws_plus_tard)

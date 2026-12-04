@@ -8,7 +8,7 @@ import {
   type Animation, type EtatAnimation,
 } from '../src/animation';
 
-const video = { url: '/media/local/animations/foudre.webm', type: 'video', duree: null, fond: 'noir' };
+const video = { url: '/media/local/animations/foudre.webm', type: 'video', duree: null, fond: 'noir', id: 'f1' };
 
 describe('lireAnimation', () => {
   it('accepts the three types as the component sends them', () => {
@@ -96,5 +96,22 @@ describe('jouerAnimation / fermerAnimation', () => {
     const jeton = jouerAnimation(s, a);
     fermerAnimation(s, jeton);
     expect(fermerAnimation(s, jeton)).toBe(false);
+  });
+});
+
+describe('lireAnimation: the id of the call', () => {
+  it('keeps the id the component sends', () => {
+    expect(lireAnimation({ ...video, id: 'ab12' })).toEqual({ ...video, id: 'ab12' });
+  });
+
+  it('reads a payload without id (an older component) as id null', () => {
+    const { id: _, ...sansId } = video;
+    expect(lireAnimation(sansId)).toEqual({ ...video, id: null });
+  });
+
+  it('refuses an id that is present but unusable', () => {
+    expect(lireAnimation({ ...video, id: '' })).toBeNull();
+    expect(lireAnimation({ ...video, id: 42 })).toBeNull();
+    expect(lireAnimation({ ...video, id: null })).toBeNull();
   });
 });

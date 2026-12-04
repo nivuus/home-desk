@@ -100,7 +100,7 @@ async def test_salon_recoit_la_video_et_la_cuisine_rien(hass, client_non_admin, 
     assert msg["event"]["type"] == "video"
     assert msg["event"]["duree"] is None and msg["event"]["fond"] == "noir"
     assert msg["event"]["url"].startswith("/media/local/animations/a.webm?authSig=")
-    assert set(msg["event"]) == {"url", "type", "duree", "fond"}
+    assert set(msg["event"]) == {"url", "type", "duree", "fond", "id"}
     await _rien_recu(cuisine_client)
 
 
@@ -330,3 +330,58 @@ def test_le_selecteur_de_duree_offre_exactement_ce_que_le_service_accepte():
     assert nombre["max"] == DUREE_MAX_S
     assert 0 < round(nombre["min"] * 1000) and nombre["min"] < 1
     assert nombre["unit_of_measurement"] == "s"
+
+
+async def test_chaque_envoi_porte_un_identifiant_que_le_service_renvoie(hass, tablette, ecrans):
+    """The id ties the tablet's "started" signal to THIS call: an automation
+    waits for its own film, not for any film on that wall."""
+    await _abonner(tablette, "salon")
+
+    reponse = await hass.services.async_call(
+        DOMAIN, "jouer_animation", {"ecrans": ["salon"], "media": _media("a.webm")},
+        blocking=True, return_response=True)
+    premier = (await tablette.receive_json())["event"]["id"]
+    await _jouer(hass, ecrans=["salon"], media=_media("a.webm"))
+    second = (await tablette.receive_json())["event"]["id"]
+
+    assert reponse == {"id": premier}
+    assert premier != second
+    assert len(premier) == 32 and int(premier, 16) >= 0
+
+
+async def _signaler(client, **donnees):
+    await client.send_json_auto_id({"type": "home_desk/animation/demarree", **donnees})
+    return await client.receive_json()
+
+
+async def test_la_tablette_signale_le_demarrage_par_un_evenement(hass, tablette, ecrans):
+    """Sent by the tablet (a NON-admin user) when the medium is really on
+    screen; heard by automations as a bus event."""
+    recus = []
+    hass.bus.async_listen("home_desk_animation_started", lambda e: recus.append(e.data))
+
+    reponse = await _signaler(tablette, nom="salon", animation="0123abcd" * 4)
+    await hass.async_block_till_done()
+
+    assert reponse["success"] is True, reponse
+    assert recus == [{"ecran": "salon", "id": "0123abcd" * 4}]
+
+
+@pytest.mark.parametrize(
+    ("donnees", "code"),
+    [
+        pytest.param({"nom": "grenier", "animation": "ab"}, "not_found", id="ecran-inconnu"),
+        pytest.param({"nom": "salon", "animation": ""}, "invalid_format", id="id-vide"),
+        pytest.param({"nom": "salon", "animation": "a" * 65}, "invalid_format", id="id-trop-long"),
+        pytest.param({"nom": "salon"}, "invalid_format", id="animation-absente"),
+    ],
+)
+async def test_un_signal_refuse_ne_declenche_rien(hass, tablette, ecrans, donnees, code):
+    recus = []
+    hass.bus.async_listen("home_desk_animation_started", lambda e: recus.append(e.data))
+
+    reponse = await _signaler(tablette, **donnees)
+    await hass.async_block_till_done()
+
+    assert reponse["success"] is False and reponse["error"]["code"] == code, reponse
+    assert recus == []

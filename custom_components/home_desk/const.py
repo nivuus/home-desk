@@ -57,6 +57,16 @@ WS_ABONNER = f"{DOMAIN}/abonner"
 # visible to other integrations, and a non-admin could not subscribe to it.
 WS_ANIMATIONS = f"{DOMAIN}/animations"
 SIGNAL_ANIMATION = f"{DOMAIN}_animation"
+# `home_desk/animation/demarree` { "nom": ..., "animation": id }: the tablet says the
+# animation `id` (sent with each payload, returned by the service) is really on
+# screen. Relayed as the bus event below, so an automation can start something
+# else -- a light, a device's own scene -- in step with the film rather than
+# after a guessed delay: the time a wall tablet takes to fetch and start a
+# medium varies by hundreds of milliseconds from one call to the next.
+WS_ANIMATION_DEMARREE = f"{DOMAIN}/animation/demarree"
+EVENT_ANIMATION_STARTED = f"{DOMAIN}_animation_started"
+# Upper bound of the id the tablet echoes (the service sends 32 hex digits).
+ANIMATION_ID_MAX = 64
 
 # "Plus tard" (`plus_tard.py`): `home_desk/plus_tard` {"cle": ...} hides one
 # stack card on every tablet for SNOOZE_S seconds; `home_desk/plus_tard/
