@@ -79,6 +79,7 @@
             "minuteurs": "Timers",
             "etiquettesMinuteur": "Timer labels",
             "listesTachesExtra": "Extra task lists",
+            "masquesMaison": "Hidden tiles (whole house)",
             "agencement": "Blocks and modes",
             "voiture": "Car",
             "aspirateur_maison": "Room vacuum"
@@ -198,6 +199,21 @@
         },
         "listesTachesExtra_element": {
           "title": "Extra task list",
+          "data": {
+            "entite": "Entity",
+            "geste": "Action"
+          }
+        },
+        "masquesMaison": {
+          "title": "Hidden tiles (whole house)",
+          "description": "Pick an existing hidden tile to move or remove it, or check \"Add\" for a new one.{entites_inconnues}",
+          "data": {
+            "nouveau": "Add a hidden tile",
+            "choix": "Existing hidden tile"
+          }
+        },
+        "masquesMaison_element": {
+          "title": "Hidden tile",
           "data": {
             "entite": "Entity",
             "geste": "Action"

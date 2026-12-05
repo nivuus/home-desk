@@ -309,6 +309,7 @@ _ECRAN_STRUCTURE = vol.Schema(
         vol.Required("ouvrants"): [ENTITE],
         vol.Optional("aspirateur"): ENTITE,
         vol.Optional("listesTachesExtra"): [ENTITE],
+        vol.Optional("masquesMaison"): [ENTITE],
         vol.Optional("minuteurs"): [MINUTEUR_SLOT],
         vol.Optional("etiquettesMinuteur"): [_string()],
         vol.Optional("voiture"): VOITURE,
