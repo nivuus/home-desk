@@ -330,6 +330,10 @@ export const ECRANS: Record<'salon' | 'bureau' | 'cuisine', Ecran> = {
       { libelle: 'Scanner', icone: 'scan', entite: 'sensor.home_stock_next_meal',
         lien: '/home-stock', absenceNommee: 'Garde-manger non installé' },
     ],
+    // The guest Wi-Fi tile is the 11th entry of this room's "Toute la maison", one more than the
+    // 585 px budget holds: the kitchen gives up "Rideau cuisine", which is within reach anyway.
+    // Mirrors the live sub-entry, where it is edited from the options flow.
+    masquesMaison: ['cover.rideau_cuisine'],
     // Seule pièce avec un extra : la liste de courses (cf. docstring du champ sur `Ecran`
     // ci-dessus). La liste des DLC, elle, arrive automatiquement par `synthese`.
     listesTachesExtra: ['todo.home_stock_shopping'],

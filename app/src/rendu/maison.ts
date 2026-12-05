@@ -36,6 +36,18 @@ export const ASPIRATEUR_GENERIQUE: Bouton = {
   service: ['vacuum', 'start'],
 };
 
+/** The guest Wi-Fi tile: opens the `#wifi-invites` sub-view (a QR code to join the guest
+ *  network), on every tablet, guest mode included — that is when it matters most. Its entity is
+ *  the sensor the mqtt agent publishes; when the sensor is missing or `unavailable` the tile
+ *  names its absence and stays inert (`interaction.ts`), it never disappears.
+ *
+ *  Its label and absence label are interface words, not this house's data: `rendreMaison` reads
+ *  them from the active catalog at render time (the language is only known after boot), so they
+ *  are empty here. Compared BY IDENTITY, like `ASPIRATEUR_GENERIQUE`. */
+export const WIFI_INVITES: Bouton = {
+  libelle: '', icone: 'wifi', entite: 'sensor.nivuus_guest_wifi', vue: '#wifi-invites', absenceNommee: '',
+};
+
 export const TOUTE_LA_MAISON: Bouton[] = [
   { libelle: 'Salon', icone: 'bulb', entite: 'light.lumiere_salon', service: ['light', 'toggle'] },
   { libelle: 'Cuisine', icone: 'bulb', entite: 'light.lumiere_cuisine', service: ['light', 'toggle'] },
@@ -58,7 +70,26 @@ export const TOUTE_LA_MAISON: Bouton[] = [
   { libelle: 'Serrure', icone: 'lock', entite: 'lock.aqara_smart_lock_u200_lite', service: ['lock', 'unlock'] },
   // A REPLACED entry, never copied: see the doc of `ASPIRATEUR_GENERIQUE` above.
   ASPIRATEUR_GENERIQUE,
+  WIFI_INVITES,
 ];
+
+/** The tiles this room's "Toute la maison" offers, before any state is known: the common list,
+ *  with `piece.aspirateurMaison` REPLACING the generic vacuum entry (task 12, the owner's ruling
+ *  of 2026-08-03 — never one more tile), then `piece.masquesMaison` removing the tiles of the
+ *  entities it names (applied after the replacement, so a mask can name the room's own vacuum
+ *  too; an entity id absent from the list changes nothing), then the room's own
+ *  `piece.extrasMaison`. The height budget (`tests/maison.test.ts`) counts this list. */
+export function boutonsMaison(piece: Ecran): Bouton[] {
+  const masques = new Set(piece.masquesMaison ?? []);
+  return [
+    ...TOUTE_LA_MAISON
+      .map((b) => (b === ASPIRATEUR_GENERIQUE && piece.aspirateurMaison) ? piece.aspirateurMaison
+        : b === WIFI_INVITES ? { ...b, libelle: t().guestWifi.tile, absenceNommee: t().guestWifi.absent }
+        : b)
+      .filter((b) => !masques.has(b.entite)),
+    ...piece.extrasMaison,
+  ];
+}
 
 let appuyer: (etat: Etat, b: Bouton) => void = () => {};
 export function brancherAppuiMaison(fn: (etat: Etat, b: Bouton) => void) { appuyer = fn; }
@@ -85,15 +116,7 @@ export function brancherGesteMaison(fn: typeof geste) { geste = fn; }
 // height. The `.muet` greying (universal, set on `#app` by `demarrage.ts`) remains the ambient
 // reinforcement on this view as on the two others.
 export function rendreMaison(etat: Etat, piece: Ecran, horsLigne = false): TemplateResult {
-  // Task 12, the owner's ruling (2026-08-03): `piece.aspirateurMaison`, when declared, REPLACES
-  // the common entry whose entity is `vacuum.aspirateur_cuisine` (the generic "Aspirateur" tile,
-  // full clean of the ground floor) — never one more tile (the 585px budget is already full in
-  // the kitchen, see the task 12 report). Absent everywhere else: no change.
-  const boutons = [
-    ...TOUTE_LA_MAISON.map((b) => (b === ASPIRATEUR_GENERIQUE && piece.aspirateurMaison)
-      ? piece.aspirateurMaison : b),
-    ...piece.extrasMaison,
-  ];
+  const boutons = boutonsMaison(piece);
   return html`
     <div class="corps" data-mvt="vue:maison">
       <div class="etiquette ${horsLigne ? 'hl' : ''}">${horsLigne ? t().offline : t().home.wholeHouse}</div>

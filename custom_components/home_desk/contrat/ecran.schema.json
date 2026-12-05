@@ -16,6 +16,7 @@
     "commandes": { "type": "array", "items": { "$ref": "#/$defs/bouton" } },
     "extrasMaison": { "type": "array", "items": { "$ref": "#/$defs/bouton" } },
     "aspirateurMaison": { "$ref": "#/$defs/bouton" },
+    "masquesMaison": { "type": "array", "items": { "$ref": "#/$defs/entite" } },
     "synthese": { "type": "array", "items": { "$ref": "#/$defs/synthese" } },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/source" } },
     "ouvrants": { "type": "array", "items": { "$ref": "#/$defs/entite" } },
