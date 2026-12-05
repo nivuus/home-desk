@@ -196,7 +196,7 @@ def test_listes_ne_reexporte_plus_SECTIONS_ni_Section():
     assert "Section" not in list_sections.__all__
 
 
-def test_sections_declare_les_neuf_sections_attendues():
+def test_sections_declare_les_dix_sections_attendues():
     """Ronde 1 (Important I2, tache 6) : `ambiances` n'etait exercee par
     AUCUN test — la retirer de `SECTIONS` laissait la suite verte. Assertion
     STATIQUE en plus du test parametre ci-dessous : retirer une section
@@ -204,11 +204,12 @@ def test_sections_declare_les_neuf_sections_attendues():
     CELLE-CI (signal fort).
 
     Tache 7 : `sources`, `minuteurs`, `etiquettesMinuteur` puis
-    `listesTachesExtra` rejoignent les cinq premieres — NEUF sections
-    desormais, jamais cinq."""
+    `listesTachesExtra` rejoignent les cinq premieres, puis `masquesMaison`
+    (plan Wi-Fi invites, tache 6) — DIX sections desormais, jamais cinq."""
     assert set(SECTIONS) == {
         "commandes", "ambiances", "extrasMaison", "ouvrants", "synthese",
         "sources", "minuteurs", "etiquettesMinuteur", "listesTachesExtra",
+        "masquesMaison",
     }
 
 
@@ -280,7 +281,7 @@ async def test_monter_descendre_supprimer_fonctionnent_sur_les_cinq_sections(has
 # ---------------------------------------------------------------------------
 
 
-async def test_remplir_les_neuf_sections_rend_l_ecran_entierement_validable(hass, entree):
+async def test_remplir_les_dix_sections_rend_l_ecran_entierement_validable(hass, entree):
     """Le plan ne portait de ligne de menu ni pour `temperature`, ni pour
     `extrasMaison`, ni pour `ouvrants` — trois champs RACINE requis du
     contrat qu'AUCUNE tache ne couvrait, la sous-entree ne serait donc
@@ -362,6 +363,7 @@ async def test_soumettre_le_menu_de_section_sans_choix_refuse_explicitement(hass
 _CHAMP_ENTITE_PAR_SECTION = {
     "commandes": "entite", "ambiances": "entite", "extrasMaison": "entite",
     "synthese": "entite", "ouvrants": "entite",
+    "listesTachesExtra": "entite", "masquesMaison": "entite",
     "sources": "titre", "minuteurs": "timer",
 }
 
@@ -370,7 +372,7 @@ _CHAMP_ENTITE_PAR_SECTION = {
 async def test_un_refus_reaffiche_la_saisie_sur_TOUTES_les_sections(hass, entree, cle):
     """Point 4 de la ronde 2 : l'idiome « reaffiche user_input, jamais les
     valeurs stockees » ne doit plus vivre qu'UNE fois (`formulaire.
-    reafficher`) — verifie ici sur les SEPT sections qui portent un champ
+    reafficher`) — verifie ici sur les NEUF sections qui portent un champ
     $defs/entite, pas seulement synthese
     (`test_un_refus_reaffiche_la_saisie_pas_les_valeurs_stockees`,
     test_config_flow_champs.py). Une valeur qui ne respecte pas le motif du
@@ -407,3 +409,19 @@ async def test_un_refus_reaffiche_la_saisie_sur_TOUTES_les_sections(hass, entree
     marqueurs = {str(c): c for c in resultat["data_schema"].schema}
     attendu = [valeur_invalide] if en_liste else valeur_invalide
     assert marqueurs[champ].description == {"suggested_value": attendu}
+
+
+async def test_editer_une_autre_section_garde_masquesMaison_intact(hass, entree):
+    """`masquesMaison` (optional contract field, the inverse of `extrasMaison`)
+    must survive an edit of ANOTHER section of the same sub-entry."""
+    subentry_id = await _creer_ecran(hass, entree)
+    for cle in ("masquesMaison", "commandes"):
+        flow = await _init_reconfigure(hass, entree, subentry_id)
+        await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {"next_step_id": cle})
+        await hass.config_entries.subentries.async_configure(flow["flow_id"], {"nouveau": True})
+        await hass.config_entries.subentries.async_configure(flow["flow_id"], ELEMENTS_VALIDES[cle])
+
+    subentry = hass.config_entries.async_get_entry(entree.entry_id).subentries[subentry_id]
+    assert subentry.data["masquesMaison"] == [ELEMENTS_VALIDES["masquesMaison"]["entite"]]
+    assert len(subentry.data["commandes"]) == 1

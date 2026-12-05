@@ -294,6 +294,13 @@ SECTIONS: dict[str, Section] = {
         "listesTachesExtra", lambda el: el, _valider_ouvrant, _schema_ouvrant,
         _build_opening_data, _display_opening,
     ),
+    # Guest Wi-Fi plan, task 6: `masquesMaison` (optional contract field,
+    # the inverse of `extrasMaison`: entities whose tile is hidden from the
+    # tablet's "whole house" view) is, once more, an array of bare `entite`.
+    "masquesMaison": Section(
+        "masquesMaison", lambda el: el, _valider_ouvrant, _schema_ouvrant,
+        _build_opening_data, _display_opening,
+    ),
     "synthese": Section(
         "synthese", lambda el: el["texte"], schema.SYNTHESE, _schema_synthese,
         _build_summary_data, _display_summary,

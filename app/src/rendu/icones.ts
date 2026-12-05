@@ -126,6 +126,9 @@ export const CHEMINS: Record<string, TemplateResult> = {
   etoile: svg`<path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.8l5.9-.8z"/>`,
   // Media card volume bar (2026-11-30): a speaker and two waves, same grid and stroke as above.
   volume: svg`<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.2 6.5a7.6 7.6 0 0 1 0 11"/>`,
+  // Guest Wi-Fi (2026-12-05): three arcs over a dot — the whole-house tile and the empty state of
+  // the `#wifi-invites` view. Same 24×24 grid and stroke as above.
+  wifi: svg`<path d="M3.5 9.6a12 12 0 0 1 17 0M6.6 12.8a7.6 7.6 0 0 1 10.8 0M9.6 15.9a3.4 3.4 0 0 1 4.8 0"/><circle cx="12" cy="19" r="1"/>`,
   snooze: svg`<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M17.66 2.5v3.84h-3.84"/><path d="M12 8v4l2.6 1.6"/>`,
 };
 

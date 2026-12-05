@@ -46,13 +46,15 @@ describe('niveau 1 — la donnée', () => {
     expect(sansNotes(exporte)).toEqual(sansNotes({ titre: ecran.nom, version: 2, ...ecran }));
   });
 
-  it('porte 54 entity_id distincts en 113 occurrences', () => {
+  it('porte 54 entity_id distincts en 114 occurrences', () => {
     // Sur `sansNotes`, obligatoirement : les commentaires d'`ecran.ts` CITENT des entity_id en
     // prose, et `exporterTout` les attache réellement en `note` (tâche 12) — sans `sansNotes`
     // ici, ces 20 objets notés feraient monter les deux compteurs sans qu'aucune donnée n'ait
-    // bougé. Les 54/113 mesurent la DONNÉE.
+    // bougé. Les 54/114 mesurent la DONNÉE.
     const tous = JSON.stringify(exportes.map(sansNotes)).match(/"[a-z_]+\.[a-z0-9_]+"/g) ?? [];
-    expect(tous.length).toBe(113);
+    // 2026-12-05: 113 -> 114, the kitchen's `masquesMaison: ['cover.rideau_cuisine']` (an entity
+    // already counted among the 54 distinct ones).
+    expect(tous.length).toBe(114);
     expect(new Set(tous).size).toBe(54);
   });
 

@@ -1,8 +1,8 @@
-/** The four full-screen sub-views, each entered through its hash: the whole house (`#maison`),
- *  the tasks (`#taches`), the timer setting (`#minuteur`) and the recipe (`#recette`). None of
- *  them has a header, a row of controls or a summary line. */
+/** The full-screen sub-views, each entered through its hash: the whole house (`#maison`), the
+ *  tasks (`#taches`), the timer setting (`#minuteur`), the recipe (`#recette`), the pantry
+ *  (`#garde-manger`), the vacuum choice (`#aspirer`) and the guest Wi-Fi (`#wifi-invites`). None
+ *  of them has a header, a row of controls or a summary line. */
 import { html } from 'lit';
-import { rendreMaison } from '../rendu/maison';
 import { rendreTaches } from '../rendu/taches';
 import { rendreReglageMinuteur } from '../rendu/minuteur';
 import { rendreVueRecette, type VueRecette } from '../rendu/recette';
@@ -10,6 +10,9 @@ import { reScinder, etendreIndexSource } from '../rendu/recette-scinder';
 import { aplatirTaches, repartirTaches } from '../cochage';
 import { renderPantry } from '../rendu/pantry-lists';
 import { renderVacuumChoice } from '../rendu/vacuum-choice';
+import { rendreWifiInvites } from '../rendu/wifi-invites';
+import { rendreMaison, WIFI_INVITES } from '../rendu/maison';
+import { guestJoin } from '../wifi-qr';
 import type { Frame } from './frame';
 import type { ScreenState } from './state';
 import { recipeMessage } from './recipe';
@@ -104,6 +107,18 @@ export function paintSubView(s: ScreenState, f: Frame): boolean {
   // leftover `#aspirer` (page reloaded on it) has nothing chosen to show and falls back home.
   if (location.hash === '#aspirer' && s.vacuum.status !== 'idle') {
     s.moteur.peindre(html`${renderVacuumChoice(s.vacuum, s.horsLigne)}`);
+    return true;
+  }
+  // The guest Wi-Fi QR: seventh sub-view. Without usable join data (agent offline, sensor removed,
+  // page reloaded on a leftover hash) there is nothing to scan: the hash goes back to empty and
+  // home paints in this same frame, never an empty view left on the wall. `guestJoin` is the very
+  // test the render makes, so the two cannot disagree.
+  if (location.hash === '#wifi-invites') {
+    if (guestJoin(s.etat, WIFI_INVITES.entite) === null) {
+      location.hash = '';
+      return false;
+    }
+    s.moteur.peindre(html`${rendreWifiInvites(s.etat, WIFI_INVITES.entite)}`);
     return true;
   }
   return false;

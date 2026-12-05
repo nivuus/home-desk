@@ -125,12 +125,15 @@ export type Ecran = {
   commandes: Bouton[];
   /** Entités dont l'écart alimente la ligne de synthèse. */
   synthese: EntreeSynthese[];
-  /** Tâche 8 bis : boutons visibles UNIQUEMENT dans la vue « Toute la maison » (`rendu/maison.ts`),
-   *  à la suite de la liste commune `TOUTE_LA_MAISON` — jamais sur l'écran d'accueil de la pièce,
-   *  où la hauteur ne laisse plus de marge (accueil déjà à budget serré, cf. rapport tâche 8).
-   *  La vue « Toute la maison », elle, a de la place : 9 entrées communes sur les 10 que le
-   *  budget de 585 px autorise. Vide pour la plupart des pièces ; la cuisine y place son accès au
-   *  scanner, qui n'a de sens que là — jamais dans `commandes` de la pièce elle-même. */
+  /** Task 8 bis: buttons shown ONLY in the "Toute la maison" view (`rendu/maison.ts`), after the
+   *  common list `TOUTE_LA_MAISON` — never on the room's home screen, whose height leaves no margin
+   *  (home screen already on a tight budget, see the task 8 report).
+   *  Empty for most rooms; the kitchen puts its scanner access here, which only makes sense there —
+   *  never in the room's own `commandes`.
+   *
+   *  The "Toute la maison" view holds 10 tiles within its 585 px budget, and the common list
+   *  already counts 10 since the guest Wi-Fi tile (2026-12-05): an extra must be paid for with a
+   *  `masquesMaison` entry. */
   extrasMaison: Bouton[];
   /** Tâche 14 : listes `todo.*` supplémentaires affichées sur la vue « Tâches » de cette pièce
    *  (`rendu/taches.ts`), à la suite de celles déjà déduites de `synthese` (toute entrée dont
@@ -170,6 +173,12 @@ export type Ecran = {
    *  (cf. rapport de tâche 12) — d'où une SUBSTITUTION plutôt qu'un ajout. Absent partout ailleurs
    *  : `TOUTE_LA_MAISON` y garde alors son entrée par défaut, comme avant cette tâche. */
   aspirateurMaison?: Bouton;
+  /** Entity ids whose tile this room's "Toute la maison" does NOT show: the inverse of
+   *  `extrasMaison`, applied after the `aspirateurMaison` replacement (`boutonsMaison`,
+   *  `rendu/maison.ts`). The kitchen hides "Rideau cuisine" to make room for the guest Wi-Fi tile
+   *  within its 585 px budget — the curtain is two steps away. Absent means hide nothing; an
+   *  entity id that is not in the list is ignored. */
+  masquesMaison?: string[];
   /** Données de la voiture — présentes au salon seulement. `agencement.blocDefaut` décide QUAND
    *  cette donnée occupe le bloc central ; ce champ ne porte plus cette décision lui-même (tâche
    *  14, cf. son docstring) — un renommage/retrait de `voiture` sans toucher `agencement.blocDefaut`

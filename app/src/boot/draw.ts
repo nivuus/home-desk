@@ -12,6 +12,7 @@ import { reveiller } from './timers';
 import { paintSubView } from './subviews';
 import { paintHome } from './home';
 import { hideClampedInk } from '../rendu/clamp-ink';
+import { closeGuestWifi } from '../rendu/wifi-invites';
 import type { ScreenState } from './state';
 
 /** Paints the screen, then keeps the ink of the lines a clamp hides off it (`rendu/clamp-ink.ts`):
@@ -83,6 +84,11 @@ function paint(s: ScreenState): void {
   // screen is the only one that uses it): when the screen is woken, `rendreNuit` is no longer
   // rendered at all, so nothing needs to pass it this callback again.
   if (moment === 'nuit' && !s.reveilNuit) {
+    // The guest Wi-Fi view shows the network's password: it is CLOSED when the night takes over,
+    // not merely hidden under the night screen — otherwise waking the screen would paint the
+    // password again from a hash nobody set since. The `hashchange` this emits paints the night
+    // screen again, which is what is already on the wall: nothing visible.
+    closeGuestWifi();
     s.moteur.peindre(html`${rendreNuit(s.etat, maintenant, s.piece, s.horsLigne, () => reveiller(s))}`);
     return;
   }

@@ -51,6 +51,7 @@ async function load() {
     taches: await import('../src/rendu/taches'),
     minuteur: await import('../src/rendu/minuteur'),
     vacuum: await import('../src/rendu/vacuum-choice'),
+    wifi: await import('../src/rendu/wifi-invites'),
     recette: await import('../src/rendu/recette'),
     pages: await import('../src/recette'),
     recipe: await import('../src/boot/recipe'),
@@ -232,7 +233,7 @@ describe('no hard-coded text on the screens', () => {
     }
   });
 
-  it('the sub-views: whole house, tasks, timer setting, vacuum choice, recipe', () => {
+  it('the sub-views: whole house, tasks, timer setting, vacuum choice, guest Wi-Fi, recipe', () => {
     const piece: Ecran = { ...M.aides.pieceWith(), nom: ha('Kitchen') };
     const etat = new M.Etat();
     expect(leaks(rendered(M.maison.rendreMaison(etat, piece)))).toEqual([]);
@@ -256,6 +257,14 @@ describe('no hard-coded text on the screens', () => {
     ];
     for (const v of vacuums) expect(leaks(rendered(M.vacuum.renderVacuumChoice(v, false)))).toEqual([]);
     expect(leaks(rendered(M.vacuum.renderVacuumChoice(vacuums[3], true)))).toEqual([]);
+
+    // The guest Wi-Fi view: the network's name and password come from Home Assistant.
+    const wifi = M.maison.WIFI_INVITES.entite;
+    expect(leaks(rendered(M.wifi.rendreWifiInvites(etat, wifi)))).toEqual([]);
+    const joined = new M.Etat();
+    joined.appliquer({ entity_id: wifi, state: ha('Guests'),
+      attributes: { ssid: ha('Guests'), password: ha('secret'), security: 'WPA', hidden: false } });
+    expect(leaks(rendered(M.wifi.rendreWifiInvites(joined, wifi)))).toEqual([]);
 
     const pages = M.pages.pagesDepuisEtapes([
       { position: 1, title: ha('Prep'), instructions: [{ text: ha('Chop') }] },

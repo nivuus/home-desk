@@ -17,6 +17,7 @@
 import { ouvrirTube, fermerTube, LIGNE } from '../tube';
 import type { AbonnableEvenements } from '../rechargement';
 import type { ScreenState } from './state';
+import { closeGuestWifi } from '../rendu/wifi-invites';
 
 /** The integration's subscription (`const.WS_FERMETURES`), written on both sides. */
 const COMMANDE = 'home_desk/fermetures';
@@ -88,5 +89,11 @@ export function armerTubeEcran(cx: AbonnableEvenements, nomEcran: string, s: Scr
     ev.preventDefault();
     ouvrir();
   }, true);
-  cx.abonner({ type: COMMANDE, nom: nomEcran }, () => fermer());
+  // The close precedes the screen going off: the guest Wi-Fi view is left here, whatever the
+  // tube does with the close, so that the wall never reopens on its password. With reduced motion
+  // there is no subscription at all; the `visibilitychange` of `wireScreen` closes it then.
+  cx.abonner({ type: COMMANDE, nom: nomEcran }, () => {
+    closeGuestWifi();
+    fermer();
+  });
 }

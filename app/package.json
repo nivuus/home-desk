@@ -22,6 +22,7 @@
     "ajv": "^8.20.0",
     "esbuild": "^0.28.2",
     "jsdom": "^31.0.1",
+    "jsqr": "1.4.0",
     "playwright-core": "^1.60.0",
     "rollup": "^4.9.0",
     "rollup-plugin-import-css": "^4.2.1",
@@ -32,6 +33,7 @@
   "dependencies": {
     "@lottiefiles/dotlottie-web": "0.83.2",
     "lit": "^3.1.0",
-    "tslib": "^2.9.1"
+    "tslib": "^2.9.1",
+    "uqr": "0.1.3"
   }
 }

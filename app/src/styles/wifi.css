@@ -1,0 +1,27 @@
+/* The guest Wi-Fi view (`#wifi-invites`, rendu/wifi-invites.ts). Its own file, like vacuum.css.
+   Layout is `.corps` (a column filling the screen); the QR takes all the height the text block
+   leaves, square, and never wider than the view: its side is the shorter of the two. */
+
+.wifi-invites { align-items: center; justify-content: center; gap: 12px; }
+
+/* `flex: 1` + `min-height: 0` give the QR the height left by the text; `aspect-ratio` keeps it
+   square and `max-width` caps it on a narrow screen. The colours are the SVG's own: dark modules
+   on a white field, quiet zone included, in either palette — a scanner reads nothing else. */
+.wifi-qr { flex: 1 1 auto; min-height: 0; max-width: 100%; aspect-ratio: 1; height: auto;
+  border-radius: var(--sh-s); }
+
+.wifi-texte { display: flex; flex-direction: column; align-items: center; gap: 4px;
+  max-width: 100%; text-align: center; }
+.wifi-consigne { font-size: 15px; color: var(--md-on-surface-variant); }
+.wifi-ligne { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap;
+  column-gap: 10px; max-width: 100%; }
+.wifi-libelle { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--md-on-surface-variant); }
+/* The name and the password are typed by a guest: shown verbatim, never transformed, never cut —
+   a long one wraps anywhere rather than overflow. */
+.wifi-valeur { font-size: 22px; font-weight: 700; color: var(--md-on-surface);
+  overflow-wrap: anywhere; }
+
+.wifi-absent { display: flex; flex-direction: column; align-items: center; gap: 10px;
+  font-size: 17px; color: var(--md-on-surface-variant); }
+.wifi-absent svg { width: 48px; height: 48px; }

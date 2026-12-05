@@ -79,6 +79,7 @@
             "minuteurs": "Minuteurs",
             "etiquettesMinuteur": "Étiquettes de minuteur",
             "listesTachesExtra": "Listes de tâches supplémentaires",
+            "masquesMaison": "Tuiles masquées (Toute la maison)",
             "agencement": "Blocs et modes",
             "voiture": "Voiture",
             "aspirateur_maison": "Aspirateur de la pièce"
@@ -198,6 +199,21 @@
         },
         "listesTachesExtra_element": {
           "title": "Liste de tâches supplémentaire",
+          "data": {
+            "entite": "Entité",
+            "geste": "Action"
+          }
+        },
+        "masquesMaison": {
+          "title": "Tuiles masquées (Toute la maison)",
+          "description": "Choisissez une tuile masquée existante pour la déplacer ou la supprimer, ou cochez « Ajouter » pour une nouvelle.{entites_inconnues}",
+          "data": {
+            "nouveau": "Ajouter une tuile masquée",
+            "choix": "Tuile masquée existante"
+          }
+        },
+        "masquesMaison_element": {
+          "title": "Tuile masquée",
           "data": {
             "entite": "Entité",
             "geste": "Action"

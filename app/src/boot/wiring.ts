@@ -6,6 +6,7 @@
 import { Etat } from '../etat';
 import { brancherAppui, brancherGeste } from '../rendu/tile';
 import { brancherAppuiMaison, brancherGesteMaison } from '../rendu/maison';
+import { closeGuestWifi } from '../rendu/wifi-invites';
 import { brancherCochageTaches } from '../rendu/taches';
 import { brancherMedia } from '../rendu/media';
 import { brancherMiniature } from '../youtube-thumb';
@@ -18,7 +19,7 @@ import { createGesture } from '../geste';
 import { createLongPress } from '../long-press';
 import { createTaskCheck, createArming } from '../cochage';
 import { CAPTEUR_REPAS } from '../garde-manger';
-import { SEUIL_MUET_MS, PAS_PROGRESSION_MS, RETOUR_MS, RETOUR_RECETTE_MS } from './constants';
+import { SEUIL_MUET_MS, PAS_PROGRESSION_MS, RETOUR_MS, RETOUR_RECETTE_MS, RETOUR_WIFI_MS } from './constants';
 import { chargerTaches } from './loaders';
 import { ouvrirRecette, restaurerRecette, memoriserRecette } from './recipe';
 import { tictacProgression, tictacMinuteurs, reveiller } from './timers';
@@ -84,8 +85,17 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
   s.etat.follow(CAPTEUR_REPAS, ...(rechargerSurEtatEntretien ? [ENTITE_ENTRETIEN] : []));
   // `dessiner()` paints nothing while the document is hidden; coming back paints once, and only
   // if a paint was actually skipped.
+  // The screen going off closes the guest Wi-Fi view (spec: the password is never left on the
+  // wall). Hidden, the page may be frozen and the 120 s return never fire, and the wake would
+  // repaint the view nobody closed. It is closed AND painted away now, while hidden — the engine
+  // does not animate a hidden paint — rather than on the `hashchange` this emits: a page frozen
+  // before that event runs would otherwise wake on the password, or fade it out on a lit screen.
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && s.paintSkippedWhileHidden) s.dessiner();
+    if (document.hidden) {
+      if (closeGuestWifi()) s.paintNow();
+    } else if (s.paintSkippedWhileHidden) {
+      s.dessiner();
+    }
   });
   // "Plus tard" is shared by every tablet: the set comes from the integration, its own presses
   // included, and a displayed card that leaves gives way through the stack's usual `followStack`.
@@ -231,15 +241,17 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
  *  previous timer before setting a new one: at most a single live return timer at a time,
  *  whatever the number of touches.
  *  "Recipe" batch: `#recette` joins this group (hence the deduplication and the re-arming on
- *  touch), but with ITS delay — see `RETOUR_RECETTE_MS` in `boot/constants.ts`. */
+ *  touch), but with ITS delay — see `RETOUR_RECETTE_MS` in `boot/constants.ts`. `#wifi-invites`
+ *  likewise has its own, `RETOUR_WIFI_MS`. */
 function armerRetourAutomatique(s: ScreenState): void {
   const isSubView = (h: string) =>
     h === '#maison' || h === '#taches' || h === '#minuteur' || h === '#recette'
-    || h === '#garde-manger' || h === '#aspirer';
+    || h === '#garde-manger' || h === '#aspirer' || h === '#wifi-invites';
   let retour: ReturnType<typeof setTimeout> | undefined;
   const armerRetour = () => {
     clearTimeout(retour);
-    const delai = location.hash === '#recette' ? RETOUR_RECETTE_MS : RETOUR_MS;
+    const delai = location.hash === '#recette' ? RETOUR_RECETTE_MS
+      : location.hash === '#wifi-invites' ? RETOUR_WIFI_MS : RETOUR_MS;
     // `#recette`: the hash goes back to empty WITHOUT closing the recipe (`recetteUid` intact),
     // and the step is written before leaving. The wall screen goes back home, the cooking keeps
     // its resume point.

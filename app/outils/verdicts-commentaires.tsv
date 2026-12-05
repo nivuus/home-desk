@@ -130,8 +130,13 @@
 229	attachee:cuisine.note
 230	attachee:cuisine.note
 231	attachee:cuisine.note
+# 2026-12-05 (guest Wi-Fi tile): why the kitchen hides a tile of its "Toute la maison".
+# An array carries no `note`: the reasoning goes to the screen.
 333	attachee:cuisine.note
 334	attachee:cuisine.note
+335	attachee:cuisine.note
+337	attachee:cuisine.note
+338	attachee:cuisine.note
 
 # CUISINE -- la Hotte en tete, et son icone.
 237	attachee:cuisine.commandes[0].note
@@ -196,15 +201,15 @@
 328	attachee:cuisine.extrasMaison[0].note
 
 # CUISINE -- « Aspirer ici », et pourquoi ce libelle-la.
-342	attachee:cuisine.aspirateurMaison.note
-343	attachee:cuisine.aspirateurMaison.note
-344	attachee:cuisine.aspirateurMaison.note
-345	attachee:cuisine.aspirateurMaison.note
+346	attachee:cuisine.aspirateurMaison.note
+347	attachee:cuisine.aspirateurMaison.note
+348	attachee:cuisine.aspirateurMaison.note
+349	attachee:cuisine.aspirateurMaison.note
 
 # CUISINE -- la seule piece a porter `minuteur` et `recette`, puis son bloc.
-350	attachee:cuisine.agencement.note
-353	attachee:cuisine.agencement.note
 354	attachee:cuisine.agencement.note
+357	attachee:cuisine.agencement.note
+358	attachee:cuisine.agencement.note
 
 # Les quatre lignes `//` nues qui separent deux paragraphes d'un meme bloc.
 213	orpheline:ligne `//` nue, separateur de paragraphe sans aucun texte a transporter -- la perte est nulle, `enNote` filtre de toute facon les lignes vides

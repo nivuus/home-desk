@@ -36,6 +36,11 @@ export const RETOUR_MS = 45_000;
  *  `src/recette-en-cours.ts` that eventually forgets, never this fallback. */
 export const RETOUR_RECETTE_MS = 30 * 60_000;
 
+/** `#wifi-invites` stays up longer than `RETOUR_MS`: a guest takes out a phone, opens the camera
+ *  and scans without touching the wall, so 45 s of touch inactivity is the normal case there. Two
+ *  minutes, then home: the guest network's password does not stay on the wall. */
+export const RETOUR_WIFI_MS = 120_000;
+
 /** The MONOTONIC clock of the rail. `performance.now` and not `Date.now`: the rail must survive a
  *  clock jump (and stay measurable by `outils/verifier-rendu.mjs`, which freezes `Date`).
  *  Falls back on `Date.now` in an environment without `performance` — never an error. */

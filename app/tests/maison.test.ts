@@ -16,7 +16,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render } from 'lit';
 import { Etat } from '../src/etat';
 import { ECRANS } from '../src/ecran';
-import { rendreMaison, brancherAppuiMaison, TOUTE_LA_MAISON, ASPIRATEUR_GENERIQUE } from '../src/rendu/maison';
+import { rendreMaison, brancherAppuiMaison, boutonsMaison, TOUTE_LA_MAISON, ASPIRATEUR_GENERIQUE, WIFI_INVITES }
+  from '../src/rendu/maison';
+import { setLanguage } from '../src/i18n';
 
 const ev = (id: string, etat: string, attributes: Record<string, unknown> = {}) =>
   ({ entity_id: id, state: etat, attributes });
@@ -26,7 +28,8 @@ describe('rendreMaison', () => {
     // Preuve directe que TOUTE_LA_MAISON couvre bien les 4 familles citées par le brief, sans
     // dépendre d'une lecture manuelle de la liste à chaque revue.
     const domaines = new Set(TOUTE_LA_MAISON.map((b) => b.entite.split('.')[0]));
-    expect(domaines).toEqual(new Set(['light', 'cover', 'climate', 'lock', 'vacuum']));
+    // `sensor`: the guest Wi-Fi tile (`WIFI_INVITES`), read from the mqtt agent's sensor.
+    expect(domaines).toEqual(new Set(['light', 'cover', 'climate', 'lock', 'vacuum', 'sensor']));
   });
 
   // 2026-08-29 : les deux tuiles de rideau appelaient `cover.toggle`, donc `open_cover`/
@@ -53,10 +56,12 @@ describe('rendreMaison', () => {
     etat.appliquer(ev('cover.rideau_salon', 'closed'));
     // Le reste de TOUTE_LA_MAISON (cuisine, chambre, bureau, rideau cuisine, chauffage,
     // serrure, aspirateur) n'a reçu aucun état : `estUtilisable` doit les masquer.
+    // The guest Wi-Fi tile names its absence (`absenceNommee`), so it stays, inert: 2 + 1.
     const div = document.createElement('div');
     expect(() => render(rendreMaison(etat, ECRANS.salon), div)).not.toThrow();
-    const tuiles = Array.from(div.querySelectorAll('.tuile'));
+    const tuiles = Array.from(div.querySelectorAll('.tuile:not(.absent)'));
     expect(tuiles).toHaveLength(2);
+    expect(div.querySelectorAll('.tuile.absent')).toHaveLength(1);
     expect(tuiles.map((t) => t.textContent)).toEqual(
       expect.arrayContaining([expect.stringContaining('Salon'), expect.stringContaining('Rideau salon')]),
     );
@@ -152,9 +157,11 @@ describe('rendreMaison', () => {
     render(rendreMaison(etat, ECRANS.cuisine), divCuisine);
     const tuilesCuisine = Array.from(divCuisine.querySelectorAll('.tuile'));
     expect(tuilesCuisine.some((t) => t.textContent?.includes('Scanner'))).toBe(true);
-    // La liste commune (9 entrées, toutes sans état ici) reste masquée : seul l'extra cuisine
-    // a reçu un état utilisable.
-    expect(tuilesCuisine).toHaveLength(1);
+    // La liste commune (toutes sans état ici) reste masquée : seul l'extra cuisine a reçu un
+    // état utilisable — besides the guest Wi-Fi tile, which names its absence instead.
+    expect(tuilesCuisine).toHaveLength(2);
+    expect(tuilesCuisine.filter((t) => t.classList.contains('absent'))
+      .map((t) => t.querySelector('span')?.textContent)).toEqual(['Wi-Fi invités']);
 
     const divSalon = document.createElement('div');
     render(rendreMaison(etat, ECRANS.salon), divSalon);
@@ -191,24 +198,28 @@ describe('rendreMaison', () => {
   const HORS_GRILLE_PX = 112;
   const COLONNES = 2;
 
-  it('la piece la plus chargee (TOUTE_LA_MAISON + extrasMaison) tient dans les 585 px, sans depassement silencieux', () => {
+  // Guest Wi-Fi tile (2026-12-05): the count is the list each room really renders
+  // (`boutonsMaison`: aspirateurMaison replacement, masquesMaison, extrasMaison), not a sum
+  // rebuilt here — the kitchen pays for the Wi-Fi tile by hiding "Rideau cuisine".
+  it('la piece la plus chargee (boutonsMaison : liste commune, remplacement, masques, extras) tient dans les 585 px, sans depassement silencieux', () => {
     const parPiece = Object.entries(ECRANS).map(
-      ([id, piece]) => [id, TOUTE_LA_MAISON.length + piece.extrasMaison.length] as const,
+      ([id, piece]) => [id, boutonsMaison(piece).length] as const,
     );
     const [piecePlusChargee, total] = parPiece.reduce((a, b) => (b[1] > a[1] ? b : a));
+    expect(total, `${piecePlusChargee}: ${JSON.stringify(parPiece)}`).toBe(10);
     const rangees = Math.ceil(total / COLONNES);
     const hauteurGrille = rangees * TUILE_PX + (rangees - 1) * GAP_PX;
     const hauteurTotale = HORS_GRILLE_PX + hauteurGrille;
 
     expect(
       hauteurTotale,
-      `${piecePlusChargee} compte ${total} entrées (TOUTE_LA_MAISON: ${TOUTE_LA_MAISON.length} + ` +
-      `extrasMaison: ${total - TOUTE_LA_MAISON.length}) sur ${rangees} rangées de ${TUILE_PX}px + ` +
+      `${piecePlusChargee} compte ${total} entrées (boutonsMaison) sur ${rangees} rangées de ${TUILE_PX}px + ` +
       `${rangees - 1} intervalles de ${GAP_PX}px = ${hauteurGrille}px de grille, + ${HORS_GRILLE_PX}px ` +
       `de reste d'écran = ${hauteurTotale}px) : dépasse l'écran de ${ECRAN_PX}px. #app est en ` +
       `overflow: hidden SANS défilement — ce dépassement serait silencieux sur la tablette ` +
       `(dernière rangée de tuiles coupée, sans avertissement). Retire une entrée de TOUTE_LA_MAISON ` +
-      `ou d'un extrasMaison, ou revois le budget de hauteur (rapport de tâche 8) avant d'en ajouter une.`,
+      `ou d'un extrasMaison, masque-en une (masquesMaison), ou revois le budget de hauteur ` +
+      `(rapport de tâche 8) avant d'en ajouter une.`,
     ).toBeLessThanOrEqual(ECRAN_PX);
   });
 });
@@ -322,5 +333,103 @@ describe('aspirateurMaison : la substitution est nommée, pas devinée', () => {
     render(rendreMaison(etat, piece), div);
     expect(div.innerHTML).toContain('Aspirer ici');
     expect(div.innerHTML).not.toContain('>Aspirateur<');
+  });
+});
+
+// Guest Wi-Fi tile (2026-12-05): opens `#wifi-invites`, on every tablet, named from the active
+// catalog at render time (the language is only known after boot).
+describe('guest Wi-Fi tile', () => {
+  const JOIN = { ssid: 'Guests', password: 'pop-corn', security: 'WPA', hidden: false };
+  const tileTexts = (div: HTMLElement) =>
+    Array.from(div.querySelectorAll('.tuile')).map((t) => t.querySelector('span')?.textContent);
+
+  it('the Wi-Fi tile is last and named from the catalog', () => {
+    expect(TOUTE_LA_MAISON.at(-1)).toBe(WIFI_INVITES);
+    expect(WIFI_INVITES).toMatchObject({ icone: 'wifi', entite: 'sensor.nivuus_guest_wifi', vue: '#wifi-invites' });
+    for (const [tag, name] of [['fr', 'Wi-Fi invités'], ['en', 'Guest Wi-Fi']]) {
+      setLanguage(tag);
+      const etat = new Etat();
+      etat.appliquer(ev('light.lumiere_salon', 'on'));
+      etat.appliquer(ev(WIFI_INVITES.entite, 'Guests', JOIN));
+      const div = document.createElement('div');
+      render(rendreMaison(etat, ECRANS.salon), div);
+      expect(tileTexts(div)).toEqual(['Salon', name]);
+    }
+  });
+
+  it('a press hands over the tile with its catalog name, which opens the sub-view', () => {
+    const etat = new Etat();
+    etat.appliquer(ev(WIFI_INVITES.entite, 'Guests', JOIN));
+    const appui = vi.fn();
+    brancherAppuiMaison(appui);
+    const div = document.createElement('div');
+    render(rendreMaison(etat, ECRANS.salon), div);
+    div.querySelector('.tuile')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(appui).toHaveBeenCalledTimes(1);
+    expect(appui.mock.calls[0][1]).toMatchObject({ libelle: 'Wi-Fi invités', vue: '#wifi-invites' });
+  });
+
+  // Inert exactly when the view would not open (`guestJoin`, shared with `paintSubView`): a live
+  // tile whose press bounces straight back home would be a dead control that looks alive.
+  it.each([
+    ['absent', null, JOIN],
+    ['unavailable', 'unavailable', JOIN],
+    ['unknown', 'unknown', JOIN],
+    ['unparseable attributes', 'Guests', { ssid: '', security: 'WEP' }],
+    ['WPA without a password', 'Guests', { ssid: 'Guests', security: 'WPA', hidden: false }],
+  ] as const)('sensor %s: the tile stays, inert, with the absence label', (_label, state, attributes) => {
+    const etat = new Etat();
+    if (state !== null) etat.appliquer(ev(WIFI_INVITES.entite, state, attributes));
+    const appui = vi.fn();
+    brancherAppuiMaison(appui);
+    const div = document.createElement('div');
+    render(rendreMaison(etat, ECRANS.salon), div);
+    const tile = div.querySelector('.tuile')!;
+    expect(tile.className).toContain('absent');
+    expect(tile.querySelector('.abs')?.textContent).toBe('Wi-Fi invités indisponible');
+    tile.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(appui).not.toHaveBeenCalled();
+  });
+});
+
+describe('masquesMaison', () => {
+  const etatPlein = () => {
+    const etat = new Etat();
+    for (const b of TOUTE_LA_MAISON) etat.appliquer(ev(b.entite, 'off'));
+    return etat;
+  };
+  const names = (div: HTMLElement) =>
+    Array.from(div.querySelectorAll('.tuile')).map((t) => t.querySelector('span')?.textContent);
+
+  it('masquesMaison hides only on the room that declares it', () => {
+    expect(ECRANS.cuisine.masquesMaison).toEqual(['cover.rideau_cuisine']);
+    const cuisine = document.createElement('div');
+    render(rendreMaison(etatPlein(), ECRANS.cuisine), cuisine);
+    expect(names(cuisine)).not.toContain('Rideau cuisine');
+    expect(names(cuisine)).toContain('Rideau salon');
+
+    const salon = document.createElement('div');
+    render(rendreMaison(etatPlein(), ECRANS.salon), salon);
+    expect(names(salon)).toContain('Rideau cuisine');
+  });
+
+  it('applies after the aspirateurMaison replacement', () => {
+    // A mask written before the replacement would miss the entity the room brings itself.
+    const piece = { ...ECRANS.salon, masquesMaison: ['vacuum.local'], aspirateurMaison: {
+      libelle: 'Aspirer ici', icone: 'aspirateur', entite: 'vacuum.local',
+      service: ['vacuum', 'start'] as [string, string] } };
+    const entites = boutonsMaison(piece).map((b) => b.entite);
+    expect(entites).not.toContain('vacuum.local');
+    expect(entites).not.toContain(ASPIRATEUR_GENERIQUE.entite);
+  });
+
+  it('masquesMaison naming an unknown entity changes nothing', () => {
+    const piece = { ...ECRANS.salon, masquesMaison: ['light.nexiste_pas'] };
+    expect(boutonsMaison(piece)).toEqual(boutonsMaison(ECRANS.salon));
+    const div = document.createElement('div');
+    render(rendreMaison(etatPlein(), piece), div);
+    const ref = document.createElement('div');
+    render(rendreMaison(etatPlein(), ECRANS.salon), ref);
+    expect(names(div)).toEqual(names(ref));
   });
 });
