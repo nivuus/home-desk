@@ -3,7 +3,6 @@
  *  (`#garde-manger`), the vacuum choice (`#aspirer`) and the guest Wi-Fi (`#wifi-invites`). None
  *  of them has a header, a row of controls or a summary line. */
 import { html } from 'lit';
-import { rendreMaison } from '../rendu/maison';
 import { rendreTaches } from '../rendu/taches';
 import { rendreReglageMinuteur } from '../rendu/minuteur';
 import { rendreVueRecette, type VueRecette } from '../rendu/recette';
@@ -11,7 +10,9 @@ import { reScinder, etendreIndexSource } from '../rendu/recette-scinder';
 import { aplatirTaches, repartirTaches } from '../cochage';
 import { renderPantry } from '../rendu/pantry-lists';
 import { renderVacuumChoice } from '../rendu/vacuum-choice';
-import { GUEST_WIFI_ENTITY, guestJoin, rendreWifiInvites } from '../rendu/wifi-invites';
+import { rendreWifiInvites } from '../rendu/wifi-invites';
+import { rendreMaison, WIFI_INVITES } from '../rendu/maison';
+import { guestJoin } from '../wifi-qr';
 import type { Frame } from './frame';
 import type { ScreenState } from './state';
 import { recipeMessage } from './recipe';
@@ -113,11 +114,11 @@ export function paintSubView(s: ScreenState, f: Frame): boolean {
   // home paints in this same frame, never an empty view left on the wall. `guestJoin` is the very
   // test the render makes, so the two cannot disagree.
   if (location.hash === '#wifi-invites') {
-    if (guestJoin(s.etat, GUEST_WIFI_ENTITY) === null) {
+    if (guestJoin(s.etat, WIFI_INVITES.entite) === null) {
       location.hash = '';
       return false;
     }
-    s.moteur.peindre(html`${rendreWifiInvites(s.etat, GUEST_WIFI_ENTITY)}`);
+    s.moteur.peindre(html`${rendreWifiInvites(s.etat, WIFI_INVITES.entite)}`);
     return true;
   }
   return false;

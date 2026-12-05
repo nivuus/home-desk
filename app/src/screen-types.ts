@@ -128,10 +128,12 @@ export type Ecran = {
   /** Tâche 8 bis : boutons visibles UNIQUEMENT dans la vue « Toute la maison » (`rendu/maison.ts`),
    *  à la suite de la liste commune `TOUTE_LA_MAISON` — jamais sur l'écran d'accueil de la pièce,
    *  où la hauteur ne laisse plus de marge (accueil déjà à budget serré, cf. rapport tâche 8).
+   *  Vide pour la plupart des pièces ; la cuisine y place son accès au scanner, qui n'a de sens
+   *  que là — jamais dans `commandes` de la pièce elle-même.
+   *
    *  The "Toute la maison" view holds 10 tiles within its 585 px budget, and the common list
    *  already counts 10 since the guest Wi-Fi tile (2026-12-05): an extra must be paid for with a
-   *  `masquesMaison` entry. Vide pour la plupart des pièces ; la cuisine y place son accès au
-   *  scanner, qui n'a de sens que là — jamais dans `commandes` de la pièce elle-même. */
+   *  `masquesMaison` entry. */
   extrasMaison: Bouton[];
   /** Tâche 14 : listes `todo.*` supplémentaires affichées sur la vue « Tâches » de cette pièce
    *  (`rendu/taches.ts`), à la suite de celles déjà déduites de `synthese` (toute entrée dont

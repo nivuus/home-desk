@@ -22,6 +22,7 @@ import type { Etat } from '../etat';
 import type { Bouton, Ecran } from '../screen-types';
 import { icone } from './icones';
 import { descripteurJauge, fractionJauge } from '../jauge';
+import { guestJoin } from '../wifi-qr';
 import { t } from '../i18n';
 
 /** The generic `TOUTE_LA_MAISON` entry that `piece.aspirateurMaison` REPLACES when it is
@@ -38,8 +39,11 @@ export const ASPIRATEUR_GENERIQUE: Bouton = {
 
 /** The guest Wi-Fi tile: opens the `#wifi-invites` sub-view (a QR code to join the guest
  *  network), on every tablet, guest mode included — that is when it matters most. Its entity is
- *  the sensor the mqtt agent publishes; when the sensor is missing or `unavailable` the tile
- *  names its absence and stays inert (`interaction.ts`), it never disappears.
+ *  the sensor the mqtt agent publishes, and this is the one place the app names it: the view
+ *  (`rendu/wifi-invites.ts`, `boot/subviews.ts`) reads `WIFI_INVITES.entite`. Whenever the view
+ *  would not open — sensor missing, `unavailable`, `unknown`, or join data that does not parse
+ *  (`guestJoin`, the view's own guard) — the tile names its absence and stays inert, it never
+ *  disappears.
  *
  *  Its label and absence label are interface words, not this house's data: `rendreMaison` reads
  *  them from the active catalog at render time (the language is only known after boot), so they
@@ -137,7 +141,9 @@ export function rendreMaison(etat: Etat, piece: Ecran, horsLigne = false): Templ
             // is wired) and carries its absence label under its name.
             // Absent means missing or `unavailable`: an `unknown` indicator (no meal planned)
             // leaves the pantry panel reachable (see `Etat.isPresent`).
-            const absente = !etat.isPresent(b.entite);
+            // The Wi-Fi tile is absent whenever its view would bounce straight back home.
+            const absente = b.vue === WIFI_INVITES.vue ? guestJoin(etat, b.entite) === null
+              : !etat.isPresent(b.entite);
             const on = !absente && etat.lire(b.entite)!.etat === 'on';
             // Everything the tile shows of its state: the engine swaps the whole tile when it
             // changes (`mouvement/swap.ts`). A CSS transition faded its background alone while its

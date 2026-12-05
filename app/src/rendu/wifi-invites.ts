@@ -1,23 +1,25 @@
 /** The `#wifi-invites` sub-view: the QR code that joins the guest network, its name and its
- *  password, read from `sensor.nivuus_guest_wifi` (published by the Nivuus agent from hostapd's
- *  own files). The password is rendered HERE and nowhere else on the wall.
+ *  password, read from the guest Wi-Fi tile's entity (`WIFI_INVITES.entite`, `rendu/maison.ts`,
+ *  published by the Nivuus agent from hostapd's own files). The password is rendered HERE and
+ *  nowhere else on the wall.
  *
  *  A pure render: with the sensor absent, unavailable or unparseable it draws an empty state with
  *  no QR and no password. Going home in that case is `paintSubView`'s decision (`boot/subviews.ts`),
  *  which reads the same `guestJoin` as this render, so the two cannot disagree. */
 import { html, nothing, type TemplateResult } from 'lit';
 import type { Etat } from '../etat';
-import { joinFromAttributes, qrPath, wifiQrPayload, type GuestJoin } from '../wifi-qr';
+import { guestJoin, qrPath, wifiQrPayload, type GuestJoin } from '../wifi-qr';
+import { WIFI_INVITES } from './maison';
 import { icone } from './icones';
 import { t } from '../i18n';
 
-/** The Home Assistant entity that carries the guest network's join data in its attributes. */
-export const GUEST_WIFI_ENTITY = 'sensor.nivuus_guest_wifi';
-
-/** The join data when the sensor is usable and its attributes parse, `null` otherwise. */
-export function guestJoin(etat: Etat, entite: string): GuestJoin | null {
-  if (!etat.estUtilisable(entite)) return null;
-  return joinFromAttributes(etat.lire(entite)?.attributs);
+/** Leaves the view if it is open, and says whether it was. The one way the app closes it on its
+ *  own (night screen, screen off, the wall collapsing before the screen goes off): the password
+ *  never outlives what is on the wall. */
+export function closeGuestWifi(): boolean {
+  if (location.hash !== WIFI_INVITES.vue) return false;
+  location.hash = '';
+  return true;
 }
 
 /** The matrix as one SVG path. The white rectangle covers the whole viewBox, quiet zone

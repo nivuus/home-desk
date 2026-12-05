@@ -363,6 +363,7 @@ async def test_soumettre_le_menu_de_section_sans_choix_refuse_explicitement(hass
 _CHAMP_ENTITE_PAR_SECTION = {
     "commandes": "entite", "ambiances": "entite", "extrasMaison": "entite",
     "synthese": "entite", "ouvrants": "entite",
+    "listesTachesExtra": "entite", "masquesMaison": "entite",
     "sources": "titre", "minuteurs": "timer",
 }
 
@@ -371,7 +372,7 @@ _CHAMP_ENTITE_PAR_SECTION = {
 async def test_un_refus_reaffiche_la_saisie_sur_TOUTES_les_sections(hass, entree, cle):
     """Point 4 de la ronde 2 : l'idiome « reaffiche user_input, jamais les
     valeurs stockees » ne doit plus vivre qu'UNE fois (`formulaire.
-    reafficher`) — verifie ici sur les SEPT sections qui portent un champ
+    reafficher`) — verifie ici sur les NEUF sections qui portent un champ
     $defs/entite, pas seulement synthese
     (`test_un_refus_reaffiche_la_saisie_pas_les_valeurs_stockees`,
     test_config_flow_champs.py). Une valeur qui ne respecte pas le motif du

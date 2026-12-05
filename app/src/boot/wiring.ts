@@ -6,6 +6,7 @@
 import { Etat } from '../etat';
 import { brancherAppui, brancherGeste } from '../rendu/tile';
 import { brancherAppuiMaison, brancherGesteMaison } from '../rendu/maison';
+import { closeGuestWifi } from '../rendu/wifi-invites';
 import { brancherCochageTaches } from '../rendu/taches';
 import { brancherMedia } from '../rendu/media';
 import { brancherMiniature } from '../youtube-thumb';
@@ -84,8 +85,17 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
   s.etat.follow(CAPTEUR_REPAS, ...(rechargerSurEtatEntretien ? [ENTITE_ENTRETIEN] : []));
   // `dessiner()` paints nothing while the document is hidden; coming back paints once, and only
   // if a paint was actually skipped.
+  // The screen going off closes the guest Wi-Fi view (spec: the password is never left on the
+  // wall). Hidden, the page may be frozen and the 120 s return never fire, and the wake would
+  // repaint the view nobody closed. It is closed AND painted away now, while hidden — the engine
+  // does not animate a hidden paint — rather than on the `hashchange` this emits: a page frozen
+  // before that event runs would otherwise wake on the password, or fade it out on a lit screen.
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && s.paintSkippedWhileHidden) s.dessiner();
+    if (document.hidden) {
+      if (closeGuestWifi()) s.paintNow();
+    } else if (s.paintSkippedWhileHidden) {
+      s.dessiner();
+    }
   });
   // "Plus tard" is shared by every tablet: the set comes from the integration, its own presses
   // included, and a displayed card that leaves gives way through the stack's usual `followStack`.

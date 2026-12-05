@@ -259,7 +259,7 @@ describe('no hard-coded text on the screens', () => {
     expect(leaks(rendered(M.vacuum.renderVacuumChoice(vacuums[3], true)))).toEqual([]);
 
     // The guest Wi-Fi view: the network's name and password come from Home Assistant.
-    const wifi = M.wifi.GUEST_WIFI_ENTITY;
+    const wifi = M.maison.WIFI_INVITES.entite;
     expect(leaks(rendered(M.wifi.rendreWifiInvites(etat, wifi)))).toEqual([]);
     const joined = new M.Etat();
     joined.appliquer({ entity_id: wifi, state: ha('Guests'),

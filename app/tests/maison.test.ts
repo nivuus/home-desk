@@ -201,7 +201,7 @@ describe('rendreMaison', () => {
   // Guest Wi-Fi tile (2026-12-05): the count is the list each room really renders
   // (`boutonsMaison`: aspirateurMaison replacement, masquesMaison, extrasMaison), not a sum
   // rebuilt here — the kitchen pays for the Wi-Fi tile by hiding "Rideau cuisine".
-  it('la piece la plus chargee (TOUTE_LA_MAISON + extrasMaison) tient dans les 585 px, sans depassement silencieux', () => {
+  it('la piece la plus chargee (boutonsMaison : liste commune, remplacement, masques, extras) tient dans les 585 px, sans depassement silencieux', () => {
     const parPiece = Object.entries(ECRANS).map(
       ([id, piece]) => [id, boutonsMaison(piece).length] as const,
     );
@@ -339,6 +339,7 @@ describe('aspirateurMaison : la substitution est nommée, pas devinée', () => {
 // Guest Wi-Fi tile (2026-12-05): opens `#wifi-invites`, on every tablet, named from the active
 // catalog at render time (the language is only known after boot).
 describe('guest Wi-Fi tile', () => {
+  const JOIN = { ssid: 'Guests', password: 'pop-corn', security: 'WPA', hidden: false };
   const tileTexts = (div: HTMLElement) =>
     Array.from(div.querySelectorAll('.tuile')).map((t) => t.querySelector('span')?.textContent);
 
@@ -349,7 +350,7 @@ describe('guest Wi-Fi tile', () => {
       setLanguage(tag);
       const etat = new Etat();
       etat.appliquer(ev('light.lumiere_salon', 'on'));
-      etat.appliquer(ev('sensor.nivuus_guest_wifi', 'Guests'));
+      etat.appliquer(ev(WIFI_INVITES.entite, 'Guests', JOIN));
       const div = document.createElement('div');
       render(rendreMaison(etat, ECRANS.salon), div);
       expect(tileTexts(div)).toEqual(['Salon', name]);
@@ -358,7 +359,7 @@ describe('guest Wi-Fi tile', () => {
 
   it('a press hands over the tile with its catalog name, which opens the sub-view', () => {
     const etat = new Etat();
-    etat.appliquer(ev('sensor.nivuus_guest_wifi', 'Guests'));
+    etat.appliquer(ev(WIFI_INVITES.entite, 'Guests', JOIN));
     const appui = vi.fn();
     brancherAppuiMaison(appui);
     const div = document.createElement('div');
@@ -368,20 +369,26 @@ describe('guest Wi-Fi tile', () => {
     expect(appui.mock.calls[0][1]).toMatchObject({ libelle: 'Wi-Fi invités', vue: '#wifi-invites' });
   });
 
-  it('absent sensor: the tile stays, inert, with the absence label', () => {
-    for (const absent of [undefined, 'unavailable']) {
-      const etat = new Etat();
-      if (absent) etat.appliquer(ev('sensor.nivuus_guest_wifi', absent));
-      const appui = vi.fn();
-      brancherAppuiMaison(appui);
-      const div = document.createElement('div');
-      render(rendreMaison(etat, ECRANS.salon), div);
-      const tile = div.querySelector('.tuile')!;
-      expect(tile.className).toContain('absent');
-      expect(tile.querySelector('.abs')?.textContent).toBe('Wi-Fi invités indisponible');
-      tile.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-      expect(appui).not.toHaveBeenCalled();
-    }
+  // Inert exactly when the view would not open (`guestJoin`, shared with `paintSubView`): a live
+  // tile whose press bounces straight back home would be a dead control that looks alive.
+  it.each([
+    ['absent', null, JOIN],
+    ['unavailable', 'unavailable', JOIN],
+    ['unknown', 'unknown', JOIN],
+    ['unparseable attributes', 'Guests', { ssid: '', security: 'WEP' }],
+    ['WPA without a password', 'Guests', { ssid: 'Guests', security: 'WPA', hidden: false }],
+  ] as const)('sensor %s: the tile stays, inert, with the absence label', (_label, state, attributes) => {
+    const etat = new Etat();
+    if (state !== null) etat.appliquer(ev(WIFI_INVITES.entite, state, attributes));
+    const appui = vi.fn();
+    brancherAppuiMaison(appui);
+    const div = document.createElement('div');
+    render(rendreMaison(etat, ECRANS.salon), div);
+    const tile = div.querySelector('.tuile')!;
+    expect(tile.className).toContain('absent');
+    expect(tile.querySelector('.abs')?.textContent).toBe('Wi-Fi invités indisponible');
+    tile.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(appui).not.toHaveBeenCalled();
   });
 });
 

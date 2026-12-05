@@ -1,6 +1,8 @@
 import { encode } from 'uqr';
+import type { Etat } from './etat';
 
-/** Join details of the guest Wi-Fi, as published by the mqtt agent on sensor.nivuus_guest_wifi. */
+/** Join details of the guest Wi-Fi, as published by the mqtt agent on the guest Wi-Fi tile's
+ *  entity (`WIFI_INVITES.entite`, `rendu/maison.ts`). */
 export interface GuestJoin {
   ssid: string;
   password: string;
@@ -8,18 +10,28 @@ export interface GuestJoin {
   hidden: boolean;
 }
 
-/** Reads the sensor attributes; null when the SSID is missing or the security type is unknown. */
+/** Reads the sensor attributes; null when the SSID is missing, the security type is unknown, or
+ *  a WPA network carries no password (its QR could not join anything). */
 export function joinFromAttributes(attrs: Record<string, unknown> | undefined): GuestJoin | null {
   if (!attrs) return null;
   const { ssid, password, security, hidden } = attrs;
   if (typeof ssid !== 'string' || ssid === '') return null;
   if (security !== 'WPA' && security !== 'nopass') return null;
+  if (security === 'WPA' && (typeof password !== 'string' || password === '')) return null;
   return {
     ssid,
-    password: typeof password === 'string' ? password : '',
+    password: security === 'WPA' ? password as string : '',
     security,
     hidden: hidden === true,
   };
+}
+
+/** The join data when the sensor is usable and its attributes parse, `null` otherwise. The one
+ *  guard shared by the whole-house tile (inert when `null`) and the view (never painted when
+ *  `null`), so that a live tile always opens a view. */
+export function guestJoin(etat: Etat, entite: string): GuestJoin | null {
+  if (!etat.estUtilisable(entite)) return null;
+  return joinFromAttributes(etat.lire(entite)?.attributs);
 }
 
 /** Escapes the characters that are special in the WIFI: QR syntax. */

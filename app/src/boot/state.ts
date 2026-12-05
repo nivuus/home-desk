@@ -250,6 +250,13 @@ export class ScreenState {
       this.paintSkippedWhileHidden = true;
       return;
     }
+    this.paintNow();
+  };
+
+  /** Paints whatever the document's visibility. Only for what must not survive in the DOM while
+   *  the screen is off (the guest Wi-Fi password, `wireScreen`): the engine paints a hidden
+   *  document without animating it, so nothing of the old view is left to fade out at wake. */
+  readonly paintNow = (): void => {
     this.paintSkippedWhileHidden = false;
     if (this.etat) this.etat.suivreLectures(() => this.peintre(this));
     else this.peintre(this);

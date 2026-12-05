@@ -8,7 +8,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render } from 'lit';
 import { Etat } from '../src/etat';
-import { GUEST_WIFI_ENTITY, rendreWifiInvites } from '../src/rendu/wifi-invites';
+import { rendreWifiInvites } from '../src/rendu/wifi-invites';
+import { WIFI_INVITES } from '../src/rendu/maison';
 import { RETOUR_MS, RETOUR_WIFI_MS } from '../src/boot/constants';
 import { ecranVide, monterDemarrage, vider } from './aides';
 
@@ -20,13 +21,13 @@ const JOIN = { ssid: SSID, password: PASSWORD, security: 'WPA', hidden: false };
 
 function etatWith(state: string | null, attributes: Record<string, unknown> = JOIN): Etat {
   const etat = new Etat();
-  if (state !== null) etat.appliquer({ entity_id: GUEST_WIFI_ENTITY, state, attributes });
+  if (state !== null) etat.appliquer({ entity_id: WIFI_INVITES.entite, state, attributes });
   return etat;
 }
 
 function rendered(etat: Etat): HTMLElement {
   const host = document.createElement('div');
-  render(rendreWifiInvites(etat, GUEST_WIFI_ENTITY), host);
+  render(rendreWifiInvites(etat, WIFI_INVITES.entite), host);
   return host;
 }
 
@@ -73,7 +74,7 @@ describe('rendreWifiInvites (pure render)', () => {
 
 describe('#wifi-invites, mounted', () => {
   it('opens on the hash with the QR, the name and the password', async () => {
-    const m = await monterDemarrage(ecranVide, { etats: [[GUEST_WIFI_ENTITY, SSID, JOIN]] });
+    const m = await monterDemarrage(ecranVide, { etats: [[WIFI_INVITES.entite, SSID, JOIN]] });
     await open();
     expect(m.racine.querySelector('[data-mvt="vue:wifi-invites"] svg.wifi-qr path')).not.toBeNull();
     expect(m.racine.textContent).toContain(PASSWORD);
@@ -82,7 +83,7 @@ describe('#wifi-invites, mounted', () => {
   it('the night screen engaging while the view is open closes it', async () => {
     let now = new Date(2026, 7, 1, 14, 0);
     const m = await monterDemarrage(ecranVide, {
-      maintenant: () => now, etats: [[GUEST_WIFI_ENTITY, SSID, JOIN]],
+      maintenant: () => now, etats: [[WIFI_INVITES.entite, SSID, JOIN]],
     });
     await open();
     expect(m.racine.textContent).toContain(PASSWORD);
@@ -115,7 +116,7 @@ describe('#wifi-invites, mounted', () => {
 
   it('returns home on its own after RETOUR_WIFI_MS (120 s), not before', async () => {
     expect(RETOUR_WIFI_MS).toBe(120_000);
-    const m = await monterDemarrage(ecranVide, { etats: [[GUEST_WIFI_ENTITY, SSID, JOIN]] });
+    const m = await monterDemarrage(ecranVide, { etats: [[WIFI_INVITES.entite, SSID, JOIN]] });
     await replayReturn(m, '#wifi-invites');
     vi.advanceTimersByTime(119_000);
     expect(location.hash).toBe('#wifi-invites');

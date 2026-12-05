@@ -5,7 +5,7 @@
 // `#wifi-invites` on every `hashchange`, and a mounted screen's listeners stay on `window` for
 // the rest of the file — they would close the view other tests open.
 import { describe, it, expect, afterEach } from 'vitest';
-import { GUEST_WIFI_ENTITY } from '../src/rendu/wifi-invites';
+import { WIFI_INVITES } from '../src/rendu/maison';
 import { ecranVide, monterDemarrage, vider } from './aides';
 
 afterEach(() => { location.hash = ''; });
@@ -22,7 +22,7 @@ const open = async (): Promise<void> => {
 describe('#wifi-invites without usable join data', () => {
   it.each([
     ['absent', [] as [string, string, Record<string, unknown>][]],
-    ['unavailable', [[GUEST_WIFI_ENTITY, 'unavailable', JOIN]] as [string, string, Record<string, unknown>][]],
+    ['unavailable', [[WIFI_INVITES.entite, 'unavailable', JOIN]] as [string, string, Record<string, unknown>][]],
   ])('sensor %s: the view does not paint and the hash returns home', async (_label, etats) => {
     const m = await monterDemarrage(ecranVide, { etats });
     await open();

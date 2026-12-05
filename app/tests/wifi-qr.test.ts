@@ -28,6 +28,16 @@ describe('joinFromAttributes', () => {
     expect(joinFromAttributes({ ssid: '' })).toBeNull();
     expect(joinFromAttributes({ ssid: 'x', security: 'WEP' })).toBeNull();
   });
+  it('returns null for WPA without a password: the QR would be unjoinable', () => {
+    expect(joinFromAttributes({ ssid: 'x', security: 'WPA' })).toBeNull();
+    expect(joinFromAttributes({ ssid: 'x', password: '', security: 'WPA' })).toBeNull();
+    expect(joinFromAttributes({ ssid: 'x', password: 42, security: 'WPA' })).toBeNull();
+  });
+  it('an open network needs no password', () => {
+    expect(joinFromAttributes({ ssid: 'Open', security: 'nopass' })).toEqual({
+      ssid: 'Open', password: '', security: 'nopass', hidden: false,
+    });
+  });
   it('reads valid attributes', () => {
     expect(joinFromAttributes({ ssid: 'x', password: 'p', security: 'WPA', hidden: true })).toEqual({
       ssid: 'x', password: 'p', security: 'WPA', hidden: true,
