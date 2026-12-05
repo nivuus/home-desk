@@ -125,11 +125,11 @@ export type Ecran = {
   commandes: Bouton[];
   /** Entités dont l'écart alimente la ligne de synthèse. */
   synthese: EntreeSynthese[];
-  /** Tâche 8 bis : boutons visibles UNIQUEMENT dans la vue « Toute la maison » (`rendu/maison.ts`),
-   *  à la suite de la liste commune `TOUTE_LA_MAISON` — jamais sur l'écran d'accueil de la pièce,
-   *  où la hauteur ne laisse plus de marge (accueil déjà à budget serré, cf. rapport tâche 8).
-   *  Vide pour la plupart des pièces ; la cuisine y place son accès au scanner, qui n'a de sens
-   *  que là — jamais dans `commandes` de la pièce elle-même.
+  /** Task 8 bis: buttons shown ONLY in the "Toute la maison" view (`rendu/maison.ts`), after the
+   *  common list `TOUTE_LA_MAISON` — never on the room's home screen, whose height leaves no margin
+   *  (home screen already on a tight budget, see the task 8 report).
+   *  Empty for most rooms; the kitchen puts its scanner access here, which only makes sense there —
+   *  never in the room's own `commandes`.
    *
    *  The "Toute la maison" view holds 10 tiles within its 585 px budget, and the common list
    *  already counts 10 since the guest Wi-Fi tile (2026-12-05): an extra must be paid for with a
