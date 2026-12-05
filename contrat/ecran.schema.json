@@ -171,7 +171,8 @@
             "suivant",
             "sunny",
             "ventilateur",
-            "volume"
+            "volume",
+            "wifi"
           ]
         },
         "entite": { "$ref": "#/$defs/entite" },

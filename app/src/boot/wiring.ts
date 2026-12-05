@@ -18,7 +18,7 @@ import { createGesture } from '../geste';
 import { createLongPress } from '../long-press';
 import { createTaskCheck, createArming } from '../cochage';
 import { CAPTEUR_REPAS } from '../garde-manger';
-import { SEUIL_MUET_MS, PAS_PROGRESSION_MS, RETOUR_MS, RETOUR_RECETTE_MS } from './constants';
+import { SEUIL_MUET_MS, PAS_PROGRESSION_MS, RETOUR_MS, RETOUR_RECETTE_MS, RETOUR_WIFI_MS } from './constants';
 import { chargerTaches } from './loaders';
 import { ouvrirRecette, restaurerRecette, memoriserRecette } from './recipe';
 import { tictacProgression, tictacMinuteurs, reveiller } from './timers';
@@ -231,15 +231,17 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
  *  previous timer before setting a new one: at most a single live return timer at a time,
  *  whatever the number of touches.
  *  "Recipe" batch: `#recette` joins this group (hence the deduplication and the re-arming on
- *  touch), but with ITS delay — see `RETOUR_RECETTE_MS` in `boot/constants.ts`. */
+ *  touch), but with ITS delay — see `RETOUR_RECETTE_MS` in `boot/constants.ts`. `#wifi-invites`
+ *  likewise has its own, `RETOUR_WIFI_MS`. */
 function armerRetourAutomatique(s: ScreenState): void {
   const isSubView = (h: string) =>
     h === '#maison' || h === '#taches' || h === '#minuteur' || h === '#recette'
-    || h === '#garde-manger' || h === '#aspirer';
+    || h === '#garde-manger' || h === '#aspirer' || h === '#wifi-invites';
   let retour: ReturnType<typeof setTimeout> | undefined;
   const armerRetour = () => {
     clearTimeout(retour);
-    const delai = location.hash === '#recette' ? RETOUR_RECETTE_MS : RETOUR_MS;
+    const delai = location.hash === '#recette' ? RETOUR_RECETTE_MS
+      : location.hash === '#wifi-invites' ? RETOUR_WIFI_MS : RETOUR_MS;
     // `#recette`: the hash goes back to empty WITHOUT closing the recipe (`recetteUid` intact),
     // and the step is written before leaving. The wall screen goes back home, the cooking keeps
     // its resume point.

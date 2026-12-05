@@ -172,6 +172,14 @@ export const fr: Messages = {
     noAnswer: 'la maison ne répond pas.',
   },
 
+  guestWifi: {
+    tile: 'Wi-Fi invités',
+    absent: 'Wi-Fi invités indisponible',
+    scan: 'Scannez pour vous connecter',
+    network: 'Réseau',
+    password: 'Mot de passe',
+  },
+
   alerts: {
     feeder: { subject: 'Croquettes', text: 'Distributeur de croquettes en panne' },
     fountain: { subject: 'Fontaine', text: (pet) => `Fontaine de ${pet} à remplir` },

@@ -186,6 +186,15 @@ export const en = {
     noAnswer: 'the house is not answering.',
   },
 
+  /** The guest network: its whole-house tile and the `#wifi-invites` view. */
+  guestWifi: {
+    tile: 'Guest Wi-Fi',
+    absent: 'Guest Wi-Fi unavailable',
+    scan: 'Scan to connect',
+    network: 'Network',
+    password: 'Password',
+  },
+
   /** The alerts of the central block: a short subject, then the sentence. */
   alerts: {
     feeder: { subject: 'Kibble', text: 'Kibble feeder out of order' },
