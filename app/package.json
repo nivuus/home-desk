@@ -23,7 +23,7 @@
     "esbuild": "^0.28.2",
     "jsdom": "^31.0.1",
     "jsqr": "1.4.0",
-    "playwright-core": "^1.60.0",
+    "playwright-core": "^1.65.2",
     "rollup": "^4.9.0",
     "rollup-plugin-import-css": "^4.2.1",
     "typescript": "^6.0.3",
