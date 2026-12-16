@@ -117,6 +117,9 @@ automation:
     des écrans est gérée séparément par « Tablettes - Luminosité adaptative » (suit les lux). GARDE THERMIQUE
     par tablette : l''écran d''une tablette dont la température batterie dépasse 40°C est forcé OFF (priorité
     absolue), et n''est ré-autorisé qu''une fois redescendu sous 38°C (hystérésis anti-clignotement).'
+  # "TV playing" is read on the Cast player of the Philips' built-in Google TV:
+  # the Philips' own player (philips_js) reports power only, never "playing".
+  # The Google TV stick this used to read was unplugged on 2026-12-16.
   triggers:
   - trigger: state
     entity_id:
@@ -126,7 +129,7 @@ automation:
     - light.lumiere_salon
     - light.lumiere_cuisine
     - media_player.televiseur_salon
-    - media_player.televiseur_salon_3
+    - media_player.televiseur_salle_tv
   - trigger: state
     entity_id: sun.sun
   - trigger: state
@@ -147,7 +150,7 @@ automation:
         and state_attr('sensor.home_activity', 'probability') | float(0)
             >= states('input_number.home_decision_threshold_comfort') | float(1) }}"
       base_on: "{{ is_state('person.maxime_allanic','home')\n   and is_state('binary_sensor.maxime_au_lit','off')\n   and not asleep\n\
-        \   and not ((is_state('media_player.televiseur_salon','playing')\n             or is_state('media_player.televiseur_salon_3','playing'))\n\
+        \   and not ((is_state('media_player.televiseur_salon','playing')\n             or is_state('media_player.televiseur_salle_tv','playing'))\n\
         \            and is_state('light.lumiere_salon','off')\n            and is_state('light.lumiere_cuisine','off'))\n\
         \   and (is_state('sun.sun','above_horizon')\n        or is_state('light.lumiere_salon','on')\n\
         \        or is_state('light.lumiere_cuisine','on')) }}"
