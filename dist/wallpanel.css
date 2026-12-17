@@ -1320,6 +1320,32 @@ body {
   font-size: 17px; color: var(--md-on-surface-variant); }
 .wifi-absent svg { width: 48px; height: 48px; }
 
+/* Cinema mode (boot/cinema.ts). The ambient field: five colours from the TV's Ambilight, left
+   side, the top in thirds, right side, laid left to right. They are written on the screen's root
+   five times a second; registered as colours, they cross from one frame to the next in a linear
+   transition as long as that period, so the field moves instead of stepping. A gradient of
+   custom properties is the one way to transition a gradient: `background-image` itself does not
+   interpolate. No filter, no blur: a full-screen blur is what the old tablets cannot afford. */
+@property --amb-0 { syntax: '<color>'; inherits: true; initial-value: black; }
+@property --amb-1 { syntax: '<color>'; inherits: true; initial-value: black; }
+@property --amb-2 { syntax: '<color>'; inherits: true; initial-value: black; }
+@property --amb-3 { syntax: '<color>'; inherits: true; initial-value: black; }
+@property --amb-4 { syntax: '<color>'; inherits: true; initial-value: black; }
+
+.cinema-ambient { flex: 1; align-self: stretch;
+  background: linear-gradient(90deg, var(--amb-0), var(--amb-1), var(--amb-2), var(--amb-3), var(--amb-4));
+  transition: --amb-0 200ms linear, --amb-1 200ms linear, --amb-2 200ms linear,
+              --amb-3 200ms linear, --amb-4 200ms linear; }
+
+/* The paused film: the media card as the stack draws it, and the film's summary beside it, as
+   Plex sends it (any language and direction: `dir="auto"` on the node). */
+.cinema-film { flex: 1; display: flex; align-items: center; justify-content: center; gap: 32px;
+  padding: 24px; background: var(--md-surface-container-lowest); }
+.cinema-film .carte { flex: none; }
+.cinema-resume { flex: 0 1 420px; margin: 0; font-size: 18px; line-height: 1.45;
+  color: var(--md-on-surface-variant); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; }
+
 /* The printer card (`cards/printer.ts`): its middle, the AMS spools and the camera overlay. Its own
    file, like vacuum.css: cards.css holds the frame every card shares.
 

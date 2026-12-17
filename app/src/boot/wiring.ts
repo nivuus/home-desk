@@ -28,6 +28,7 @@ import { enterPantry } from './pantry';
 import { offersVacuumChoice, openVacuumChoice, wireVacuumView } from './vacuum';
 import { poserPointsInjection } from './test-hooks';
 import { subscribeSnoozes } from '../stack/snooze';
+import { subscribeAmbient } from './cinema';
 import type { Jetons } from '../jetons';
 import type { ScreenState } from './state';
 
@@ -99,6 +100,8 @@ export function wireScreen(s: ScreenState, jetons: Jetons): void {
   });
   // "Plus tard" is shared by every tablet: the set comes from the integration, its own presses
   // included, and a displayed card that leaves gives way through the stack's usual `followStack`.
+  // Cinema mode: the Ambilight colours of the ambient display (`boot/cinema.ts`).
+  subscribeAmbient(s);
   subscribeSnoozes(s.cx, (keys) => { s.snoozed = keys; s.dessiner(); },
     { now: () => s.d.maintenant().getTime(), minuteurFn: s.d.minuteurFn });
 

@@ -361,3 +361,15 @@ export const ECRANS: Record<'salon' | 'bureau' | 'cuisine', Ecran> = {
     },
   },
 };
+
+/** Cinema mode, house-wide (cinema spec 2026-12-17, lot 3). `mode` is on for the whole session,
+ *  started by the TV launcher's cinema button; `pause` is on while the film is paused and is the
+ *  ONLY pause the tablets read: the Cast player flaps through `buffering` on every seek and drops
+ *  a held pause to `idle`. `tv` is the TV's own player (`philips_js`): the integration reads its
+ *  Ambilight colours through it, and the screen whose own media source names it is the one that
+ *  shows the film card during a pause. */
+export const CINEMA = {
+  mode: 'input_boolean.mode_cinema',
+  pause: 'input_boolean.cinema_paused',
+  tv: 'media_player.televiseur_salon',
+} as const;

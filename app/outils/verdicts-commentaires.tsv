@@ -226,3 +226,7 @@
 234	orpheline:doublon exact des lignes 452-455, qui precedent la tuile « Courses » qu'elles decrivent ; la copie utile part avec elle, celle-ci n'a aucune valeur a suivre
 235	orpheline:doublon exact des lignes 452-455, qui precedent la tuile « Courses » qu'elles decrivent ; la copie utile part avec elle, celle-ci n'a aucune valeur a suivre
 236	orpheline:doublon exact des lignes 452-455, qui precedent la tuile « Courses » qu'elles decrivent ; la copie utile part avec elle, celle-ci n'a aucune valeur a suivre
+
+# 2026-12-17 (cinema mode, lot 3): the docstring of `export const CINEMA`, a house-wide
+# constant outside `ECRANS`, stays in the repository with it.
+365	type

@@ -32,14 +32,18 @@ export function sourceOf(card: Card, f: Frame): SourceResolue {
 }
 
 export function frame(card: Card, f: Frame, s: ScreenState): CardFrame {
-  const src = sourceOf(card, f);
   // Pausing a source of another room pins it; only the followed card can be that source.
-  const remote = card.type !== 'cinema' && f.media.remote;
+  return sourceFrame(card.key, sourceOf(card, f), f, s, card.type !== 'cinema' && f.media.remote);
+}
+
+/** The media card of `src` under `key`, its poster read through the shared image path. Also the
+ *  film card of a paused cinema session (`boot/cinema.ts`). */
+export function sourceFrame(key: string, src: SourceResolue, f: Frame, s: ScreenState, remote: boolean): CardFrame {
   // A poster goes through the shared image path: a new track keeps the old poster until its own
   // is read; the YouTube thumbnail is a poster like any other (`posterOf`), and a card on its tint
   // keeps the tint until the thumbnail is read. No poster: the tint or theme card.
   const poster = posterOf(src);
   const plain: Painted = { background: mediaBackground(undefined, src.app) };
-  const image = poster === undefined ? plain : imageToPaint(card.key, poster, s.measuredCard, plain);
-  return { ...mediaFrame(src, f.maintenantMs, image.tones ?? { status: 'pending' }, remote), ...image, key: card.key };
+  const image = poster === undefined ? plain : imageToPaint(key, poster, s.measuredCard, plain);
+  return { ...mediaFrame(src, f.maintenantMs, image.tones ?? { status: 'pending' }, remote), ...image, key };
 }

@@ -13,6 +13,8 @@ import { paintSubView } from './subviews';
 import { paintHome } from './home';
 import { hideClampedInk } from '../rendu/clamp-ink';
 import { closeGuestWifi } from '../rendu/wifi-invites';
+import { cinemaScreen } from '../cinema';
+import { paintCinema } from './cinema';
 import type { ScreenState } from './state';
 
 /** Paints the screen, then keeps the ink of the lines a clamp hides off it (`rendu/clamp-ink.ts`):
@@ -59,7 +61,19 @@ function paint(s: ScreenState): void {
   // (2026-10-24) there is no `cinema` mode left: the dark palette follows the fact itself, a
   // screen of this room is on, whichever card the stack displays — except under an alert, which
   // takes the screen as the cinema mode never could.
-  s.moteur.basculerPalette(moment !== 'jour' || (f.ctx.ecranAllume && mode !== 'alerte'));
+  // Cinema mode (spec 2026-12-17, lot 3) darkens EVERY screen, not only the TV's room: the three
+  // tablets share the open space the film plays in.
+  const cinema = cinemaScreen(s.etat, s.piece.sources, s.ambient, s.horsLigne);
+  s.moteur.basculerPalette(moment !== 'jour' || ((f.ctx.ecranAllume || cinema !== null) && mode !== 'alerte'));
+
+  // Cinema mode takes the screen before the night and the sub-views: the ambient field, the
+  // film card or the night screen (`cinema.ts`). Not over an alert, which takes the screen as the
+  // cinema never could (spec, "real alerts still pass"), and not while a touch has woken the
+  // usual screen (`reveilNuit`, the night screen's wake, reused).
+  if (cinema !== null && mode !== 'alerte' && !s.reveilNuit) {
+    paintCinema(s, f, cinema);
+    return;
+  }
 
   // Task 8, correction round 1: the night (23:00 → 05:00, see `momentDuJour`) prevails over
   // EVERYTHING, including a touch already in progress on the whole house. First version: the hash
