@@ -106,9 +106,14 @@ async def tablet(hass, hass_ws_client, hass_read_only_access_token, entree):
 
 
 async def _subscribe(client, tv: str = TV) -> int:
+    """Subscribes; the first event is the current frame, None when no poller
+    runs: a tablet that subscribes again after a reconnection never keeps
+    colours from an earlier session."""
     await client.send_json_auto_id({"type": SUBSCRIBE, "tv": tv, "while_on": GATE})
     result = await client.receive_json()
     assert result["success"] is True, result
+    first = await _next(client)
+    assert first == {"id": result["id"], "type": "event", "event": None}, first
     return result["id"]
 
 
@@ -139,7 +144,8 @@ async def test_polls_only_while_the_gate_is_on(hass, tv, tablet):
     assert message == {"id": sub, "type": "event", "event": FRAME}
 
     hass.states.async_set(GATE, "off")
-    await hass.async_block_till_done()
+    # The colours of the session are taken back: the tablets must not keep them.
+    assert (await _next(tablet))["event"] is None
     await asyncio.sleep(0.02)
     calls = tv.calls
     await asyncio.sleep(0.1)
@@ -176,14 +182,15 @@ async def test_an_empty_answer_is_a_dark_tv(hass, tv, tablet):
     tv.body = None
     hass.states.async_set(GATE, "on")
     await _subscribe(tablet)
-    assert (await _next(tablet))["event"] is None
     await _quiet(tablet)
+    assert tv.calls > 0
+    tv.body = BODY
 
 
 async def test_a_tv_unknown_to_philips_js_sends_null_and_polls_nothing(hass, tv, tablet):
     hass.states.async_set(GATE, "on")
     await _subscribe(tablet, tv="media_player.somewhere_else")
-    assert (await _next(tablet))["event"] is None
+    await _quiet(tablet)
     assert tv.calls == 0
 
 
@@ -204,8 +211,9 @@ async def test_two_tablets_share_one_poller(hass, tv, tablet, hass_ws_client, ha
     other = await hass_ws_client(hass, hass_read_only_access_token)
     hass.states.async_set(GATE, "on")
     await _subscribe(tablet)
-    await _subscribe(other)
     assert (await _next(tablet))["event"] == FRAME
+    await other.send_json_auto_id({"type": SUBSCRIBE, "tv": TV, "while_on": GATE})
+    assert (await _next(other))["success"] is True
     assert (await _next(other))["event"] == FRAME
     before = tv.calls
     await asyncio.sleep(0.1)
@@ -231,6 +239,33 @@ async def test_unloading_the_entry_stops_the_poll(hass, tv, tablet, entree):
     await _next(tablet)
     assert await hass.config_entries.async_unload(entree.entry_id)
     await asyncio.sleep(0.02)
+    calls = tv.calls
+    await asyncio.sleep(0.1)
+    assert tv.calls == calls
+
+
+async def test_a_late_subscriber_is_sent_the_current_frame(hass, tv, tablet, hass_ws_client,
+                                                           hass_read_only_access_token):
+    hass.states.async_set(GATE, "on")
+    await _subscribe(tablet)
+    assert (await _next(tablet))["event"] == FRAME
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    await other.send_json_auto_id({"type": SUBSCRIBE, "tv": TV, "while_on": GATE})
+    assert (await _next(other))["success"] is True
+    assert (await _next(other))["event"] == FRAME
+
+
+async def test_a_poller_that_breaks_says_so_and_takes_its_colours_back(hass, tv, tablet, caplog):
+    """A failure that is not the TV's (a bug) must not leave the tablets on
+    the last colour for the rest of the film."""
+    hass.states.async_set(GATE, "on")
+    await _subscribe(tablet)
+    assert (await _next(tablet))["event"] == FRAME
+    tv.error = RuntimeError("unexpected")
+    assert (await _next(tablet))["event"] is None
+    await hass.async_block_till_done()
+    assert any(r.levelname == "ERROR" and "unexpected" in r.getMessage() + str(r.exc_info)
+               for r in caplog.records)
     calls = tv.calls
     await asyncio.sleep(0.1)
     assert tv.calls == calls

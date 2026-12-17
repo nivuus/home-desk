@@ -9,7 +9,10 @@ is sent as one `event` message:
 
 each side in zone order. `null` says there is no colour to show: the TV does
 not answer (it is off), answers nothing, or `tv` is not a `philips_js`
-player. It is sent once per outage, never repeated.
+player; it is sent once per outage, never repeated. A subscriber is first
+sent the current frame (`null` when nothing is polled), and `null` again when
+the poll stops (gate off, entry unloaded, a poller broken by a bug), so that
+no tablet keeps the colours of a session that ended.
 
 Nothing else carries the colours: no entity state (nothing reaches the
 recorder), no bus event, no dispatcher signal. Every frame goes straight to
@@ -114,14 +117,15 @@ class AmbientHub:
 
     @callback
     def subscribe(self, tv: str, gate: str, send: Sender) -> CALLBACK_TYPE:
-        """Adds a subscriber; returns what removes it. A subscriber that
-        joins a running poller is sent its last frame at once: the poller
-        only sends what changes."""
+        """Adds a subscriber; returns what removes it. The subscriber is
+        sent the current frame at once (`None` when no poller runs or the TV
+        gave none): the poller only sends what changes, and a tablet that
+        subscribes again after a reconnection must not keep the colours of a
+        session that ended meanwhile."""
         subscriber = _Subscriber(tv, gate, send)
         self._subscribers.append(subscriber)
         self._track_gates()
-        if tv in self._last:
-            send(self._last[tv])
+        send(self._last.get(tv))
         self._reconcile()
 
         @callback
@@ -168,10 +172,31 @@ class AmbientHub:
         wanted = self._wanted()
         for tv in [tv for tv in self._pollers if tv not in wanted]:
             self._pollers.pop(tv).cancel()
-            self._last.pop(tv, None)
+            self._take_back(tv)
         for tv in wanted - self._pollers.keys():
-            self._pollers[tv] = self._hass.async_create_background_task(
+            task = self._hass.async_create_background_task(
                 self._poll(tv), f"{DATA_AMBIENT} {tv}")
+            self._pollers[tv] = task
+            task.add_done_callback(lambda done, tv=tv: self._on_poller_done(tv, done))
+
+    @callback
+    def _take_back(self, tv: str) -> None:
+        """Forgets the last frame of `tv` and tells its subscribers there is
+        no colour any more, if they were shown one."""
+        if self._last.pop(tv, None) is not None:
+            self._send(tv, None)
+
+    @callback
+    def _on_poller_done(self, tv: str, task: asyncio.Task) -> None:
+        """A poller only ends by being cancelled. Any other end is a bug: it is
+        logged with its traceback, and the colours are taken back so that no
+        tablet keeps the last one for the rest of the film."""
+        if task.cancelled():
+            return
+        if self._pollers.get(tv) is task:
+            del self._pollers[tv]
+        _LOGGER.error("Ambilight stream of %s stopped", tv, exc_info=task.exception())
+        self._take_back(tv)
 
     def _send(self, tv: str, frame: Frame) -> None:
         for subscriber in [s for s in self._subscribers if s.tv == tv]:
@@ -209,7 +234,7 @@ class AmbientHub:
         """Reads the TV until cancelled. A frame equal to the last one sent
         is not sent again; a TV without a frame is announced once (`None`),
         then left alone for RETRY_S between tries."""
-        last: Any = object()
+        last = self._last.get(tv)
         while True:
             started = time.monotonic()
             frame = await self._read(tv)
