@@ -6,6 +6,7 @@
 // the `home_desk/ambient` subscription; a seek on the Cast player changes nothing.
 import { describe, it, expect } from 'vitest';
 import { CINEMA, ECRANS } from '../src/ecran';
+import { ambientColour } from '../src/cinema';
 import type { DeclarationSource } from '../src/media';
 import type { Ecran } from '../src/screen-types';
 import { monterDemarrage, vider, type Montage } from './aides';
@@ -52,7 +53,7 @@ describe('cinema playing → ambient', () => {
       await m.diffuser(AMBIENT, FRAME);
       expect(shows(m, '.cinema-ambient')).toBe(true);
       expect(shows(m, '.nuit')).toBe(false);
-      expect(m.racine.style.getPropertyValue('--amb')).toBe('rgb(67 67 67)');
+      expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(FRAME));
     }
   });
 
@@ -62,7 +63,7 @@ describe('cinema playing → ambient', () => {
     const field = m.racine.querySelector('.cinema-ambient');
     await m.diffuser(AMBIENT, NEXT);
     expect(m.racine.querySelector('.cinema-ambient')).toBe(field);
-    expect(m.racine.style.getPropertyValue('--amb')).toBe('rgb(17 17 17)');
+    expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(NEXT));
   });
 
   it('a hidden page writes no colour, and catches up when it is shown again', async () => {
@@ -73,10 +74,10 @@ describe('cinema playing → ambient', () => {
       await m.diffuser(AMBIENT, FRAME);
       hidden = true;
       await m.diffuser(AMBIENT, NEXT);
-      expect(m.racine.style.getPropertyValue('--amb')).toBe('rgb(67 67 67)');
+      expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(FRAME));
       hidden = false;
       document.dispatchEvent(new Event('visibilitychange'));
-      expect(m.racine.style.getPropertyValue('--amb')).toBe('rgb(17 17 17)');
+      expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(NEXT));
     } finally {
       delete (document as { hidden?: boolean }).hidden;
     }

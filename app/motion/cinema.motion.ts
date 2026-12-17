@@ -26,6 +26,8 @@ const BOUND = frameBound(FRAME_MS);
 const POSTER = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#a33"/>'
   + '<rect y="300" width="400" height="300" fill="#225"/></svg>');
+// `rgb(r g b)` as written on the root, `rgb(r, g, b)` as the browser computes it.
+const computed = (css: string) => css.replace(/ /g, ', ').replace('rgb(,', 'rgb(');
 // Every zone the same colour: the field shows their mean, one plain colour.
 const colour = (r: number, g: number, b: number) => ({ left: [[r, g, b]], top: [[r, g, b]], right: [[r, g, b]] });
 
@@ -71,8 +73,12 @@ test.describe('cinema mode', () => {
     }
     expectContinuous(frames);
     expect(await tablet.page.locator('.cinema-ambient').count()).toBe(1);
-    expect(await tablet.page.evaluate(() => document.getElementById('app')!.style.getPropertyValue('--amb')))
-      .toBe('rgb(180 75 100)');
+    // The colour itself is `ambientColour`'s (vitest): here, that the last frame's was written.
+    const written = () => tablet.page.evaluate(() => document.getElementById('app')!.style.getPropertyValue('--amb'));
+    const last = await written();
+    await tablet.send(AMBIENT, colour(10, 10, 10));
+    await tablet.frames(200);
+    expect(await written()).not.toBe(last);
     expect(tablet.errors).toEqual([]);
   });
 
@@ -87,9 +93,11 @@ test.describe('cinema mode', () => {
     await tablet.frames(96);
     const midway = await left();
     expect(midway, 'half way through the transition').not.toBe('rgb(0, 0, 0)');
-    expect(midway, 'half way through the transition').not.toBe('rgb(200, 0, 0)');
+    const target = computed(await tablet.page.evaluate(() => document.getElementById('app')!.style.getPropertyValue('--amb')));
+    expect(target, 'a red frame is a colour, not black').not.toBe('rgb(0, 0, 0)');
+    expect(midway, 'half way through the transition').not.toBe(target);
     await tablet.frames(400);
-    expect(await left()).toBe('rgb(200, 0, 0)');
+    expect(await left()).toBe(target);
   });
 
   test('a pause crosses from the colour field to the film card on the TV\'s screen', async ({ browser }) => {

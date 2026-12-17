@@ -16,7 +16,9 @@
  *  player flaps through `buffering` on every seek and drops a held pause to `idle`; the screens
  *  must not flicker with it. */
 import type { Etat } from './etat';
+import { Hct, argbFromRgb } from '@material/material-color-utilities';
 import { CINEMA } from './ecran';
+import { MIN_CHROMA } from './tones';
 import { entitiesOf, resoudreSource, type DeclarationSource, type SourceResolue } from './media';
 
 /** One colour frame: each side's zones in order, `[r, g, b]` from 0 to 255. */
@@ -61,14 +63,38 @@ export function ambientFrom(event: Record<string, unknown>): AmbientFrame | null
   return left.length + top.length + right.length === 0 ? null : { left, top, right };
 }
 
-function average(zones: number[][]): number[] | null {
-  if (zones.length === 0) return null;
-  return [0, 1, 2].map((c) => Math.round(zones.reduce((sum, p) => sum + p[c], 0) / zones.length));
-}
+// The TV measures its zones washed out (saturation 0.2 at most on a real film, 2026-12-17) and
+// revives them for its own Ambilight; the tablets do the same, or the field reads as grey (owner).
+/** Below this chroma a picture is grey: kept as it is (a fade to black stays black). */
+const GREY_CHROMA = 2;
+/** How much the measured chroma is raised, and the least a coloured field shows: `MIN_CHROMA`
+ *  (`tones.ts`), the chroma below which a poster's tones are not taken as a colour either. */
+const VIVID = 4;
+/** The least tone of a coloured field: below it the gamut leaves no room for a marked colour
+ *  (a teal at tone 30 tops out near chroma 29), and it reads as grey on the panels. */
+const MIN_TONE = 40;
+/** The brightest a coloured field is raised to find its chroma: past it, a dark room lights up. */
+const MAX_TONE = 60;
 
-/** The colour of the field: one plain colour, the mean of every zone the TV reports (the owner
- *  chose plain colours over the left-to-right gradient, 2026-12-17). */
+/** The colour of the field: one plain colour (owner, 2026-12-17), each zone weighted by its own
+ *  chroma so that the coloured zones lead over the grey ones, then revived in HCT (same hue,
+ *  chroma raised, tone floored). */
 export function ambientColour(frame: AmbientFrame): string {
-  const [r, g, b] = average([...frame.left, ...frame.top, ...frame.right]) ?? [0, 0, 0];
-  return `rgb(${r} ${g} ${b})`;
+  const zones = [...frame.left, ...frame.top, ...frame.right];
+  if (zones.length === 0) return 'rgb(0 0 0)';
+  const weights = zones.map(([r, g, b]) => Hct.fromInt(argbFromRgb(r, g, b)).chroma + 1);
+  const total = weights.reduce((a, w) => a + w, 0);
+  const [r, g, b] = [0, 1, 2].map((c) => Math.round(zones.reduce((a, z, k) => a + z[c] * weights[k], 0) / total));
+  const mean = Hct.fromInt(argbFromRgb(r, g, b));
+  if (mean.chroma < GREY_CHROMA) return `rgb(${r} ${g} ${b})`;
+  const chroma = Math.max(mean.chroma * VIVID, MIN_CHROMA);
+  // The panel's gamut caps the chroma of each hue by tone (a teal tops out near 34.5 at tone 40):
+  // the darkest tone from the floor up to MAX_TONE that holds the chroma, else the most coloured.
+  let vivid = Hct.from(mean.hue, chroma, Math.max(mean.tone, MIN_TONE));
+  for (let tone = vivid.tone; tone <= MAX_TONE && vivid.chroma < chroma - 0.5; tone += 2) {
+    const next = Hct.from(mean.hue, chroma, tone);
+    if (next.chroma > vivid.chroma) vivid = next;
+  }
+  const argb = vivid.toInt();
+  return `rgb(${(argb >> 16) & 255} ${(argb >> 8) & 255} ${argb & 255})`;
 }

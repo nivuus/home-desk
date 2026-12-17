@@ -1,4 +1,4 @@
-/* Cinema mode (boot/cinema.ts). The ambient field: one plain colour, the mean of the TV's
+/* Cinema mode (boot/cinema.ts). The ambient field: one plain colour, the revived mean of the TV's
    Ambilight zones, written on the screen's root five times a second. Registered as a colour, it
    crosses from one frame to the next in a linear transition as long as that period, so the field
    moves instead of stepping. No filter, no blur: the old tablets cannot afford a full-screen one. */
