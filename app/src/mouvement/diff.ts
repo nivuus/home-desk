@@ -38,6 +38,9 @@ function sousUnAncetre(m: Marque, ensemble: Iterable<Marque>): boolean {
 /** The declaration of a mark, the key of a survey. */
 const keyOf = (m: Marque): string => `${m.role}:${m.cle}`;
 
+/** The views that are a screen's state rather than a place one goes to: they dissolve. */
+const AMBIENT_VIEWS = new Set(['nuit', 'cinema-ambient', 'cinema-film']);
+
 export function comparer(avant: Map<string, Marque>, apres: Map<string, Marque>): Verdict[] {
   const vAvant = vueDe(avant);
   const vApres = vueDe(apres);
@@ -45,8 +48,10 @@ export function comparer(avant: Map<string, Marque>, apres: Map<string, Marque>)
     // The night screen never slides: it dissolves into the next view, and the next view into it.
     // Until 2026-11-06 it changed at once, on the idea that the palette fade carried the change at
     // 23:00 — but the evening palette is already dark, so nothing faded, at 23:00 nor on a wake.
-    const night = (m: Mark) => m.cle === 'nuit';  // policy: allow-fr
-    if (night(vAvant) || night(vApres)) return [{ type: 'dissolve', leaving: vAvant, entering: vApres }];  // policy: allow-fr
+    // The cinema views (2026-12-17) are ambient screens of the same kind, not places one
+    // navigates to: they dissolve too.
+    const ambient = (m: Mark) => AMBIENT_VIEWS.has(m.cle);
+    if (ambient(vAvant) || ambient(vApres)) return [{ type: 'dissolve', leaving: vAvant, entering: vApres }];  // policy: allow-fr
     return [{ type: 'traversee', sortante: vAvant, entrante: vApres, sens: sensVers(vApres.cle) }];
   }
 

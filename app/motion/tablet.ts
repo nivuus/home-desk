@@ -68,11 +68,13 @@ export class Tablet {
       const proto = WebSocket.prototype as unknown as EventTarget;
       const dispatch = proto.dispatchEvent;
       proto.dispatchEvent = function dispatchEvent(e: Event) {
-        // A state change in either protocol: a `state_changed` event (`subscribe_events`) or a
-        // compressed change (`c`) of `subscribe_entities`.
+        // A pushed event: a state change in either protocol (a `state_changed` event of
+        // `subscribe_events`, a compressed change `c` of `subscribe_entities`) or an event of a
+        // subscription command (`Tablet.send`). Only the first, complete picture (`a`) of an
+        // entity subscription is not one.
         if (e instanceof MessageEvent) {
-          const m = JSON.parse(String(e.data)) as { type?: string; event?: { event_type?: string; c?: unknown } };
-          if (m.type === 'event' && (m.event?.event_type === 'state_changed' || m.event?.c !== undefined)) w.__received++;
+          const m = JSON.parse(String(e.data)) as { type?: string; event?: { a?: unknown; c?: unknown } | null };
+          if (m.type === 'event' && !(m.event?.a !== undefined && m.event?.c === undefined)) w.__received++;
         }
         return dispatch.call(this, e);
       };
@@ -86,6 +88,13 @@ export class Tablet {
   async push(entity: string, state: string, attributes: Record<string, unknown> = {}): Promise<void> {
     this.received++;
     await this.ha.push(entity, state, attributes);
+    await this.untilReceived();
+  }
+
+  /** Sends an event of the page's subscription command `type` and returns once it is handled. */
+  async send(type: string, payload: unknown): Promise<void> {
+    this.received++;
+    this.ha.event(type, payload);
     await this.untilReceived();
   }
 

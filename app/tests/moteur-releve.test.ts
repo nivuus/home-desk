@@ -192,6 +192,18 @@ describe('comparer', () => {
     expect((reveil[0] as any).entering.cle).toBe('accueil');
   });
 
+  // 2026-12-17 (cinema mode) — the cinema views are ambient screens like the night screen, not a
+  // place one navigates to: they dissolve too, into each other and into any view. A slide from the
+  // colour field let the field drop from fully seen to gone in one frame at the end of the slide
+  // (motion bench, `motion/cinema.motion.ts`).
+  it('dissolves the cinema views, into any view and into each other', () => {
+    for (const [from, to] of [['accueil', 'cinema-ambient'], ['cinema-ambient', 'accueil'],
+      ['cinema-ambient', 'cinema-film'], ['cinema-film', 'nuit'], ['maison', 'cinema-film']]) {
+      const v = comparer(carte(marque(`vue:${from}`)), carte(marque(`vue:${to}`)));
+      expect(v, `${from} -> ${to}`).toEqual([expect.objectContaining({ type: 'dissolve' })]);
+    }
+  });
+
   it('un enfant marqué ne sort pas quand son parent marqué sort — un geste, un clone', () => {
     const racine = document.createElement('div');
     const bloc = document.createElement('div');
