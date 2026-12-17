@@ -71,7 +71,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import animations, aspirateurs, garde_ecran, migration, plus_tard, services, websocket
+from . import ambient, animations, aspirateurs, garde_ecran, migration, plus_tard, services, websocket
 from .const import DOMAIN, EVENEMENT_CHANGEMENT, SUBENTRY_HOUSE
 from .page import async_register_page
 
@@ -112,7 +112,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     websocket_api.async_register_command(hass, aspirateurs.ws_aspirer)
     websocket_api.async_register_command(hass, websocket.ws_plus_tard)
     websocket_api.async_register_command(hass, websocket.ws_plus_tard_abonner)
+    websocket_api.async_register_command(hass, ambient.ws_ambient)
     snoozes.async_start()
+    ambient.get(hass).async_start()
     services.async_setup_services(hass)
     animations.async_setup_service(hass)
 
@@ -213,5 +215,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     stay for the next setup of the entry."""
     services.async_unload_services(hass)
     animations.async_unload_service(hass)
+    ambient.get(hass).async_stop()
     await plus_tard.get(hass).async_stop()
     return True
