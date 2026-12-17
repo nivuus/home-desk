@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { Etat } from '../src/etat';
 import { CINEMA } from '../src/ecran';
+import { Hct, argbFromRgb } from '@material/material-color-utilities';
 import { ambientFrom, ambientColour, cinemaScreen, type AmbientFrame } from '../src/cinema';
 import type { DeclarationSource } from '../src/media';
 
@@ -107,12 +108,34 @@ describe('ambientFrom', () => {
 });
 
 describe('ambientColour', () => {
-  it('is one plain colour, the mean of every zone the TV reports', () => {
-    expect(ambientColour({ left: [[30, 0, 0]], top: [[0, 60, 0], [0, 0, 90]], right: [[0, 0, 0]] }))
-      .toBe('rgb(8 15 23)');
+  const hctOf = (css: string) => {
+    const [r, g, b] = css.match(/\d+/g)!.map(Number);
+    return Hct.fromInt(argbFromRgb(r, g, b));
+  };
+  const hueGap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+
+  it('revives the washed-out colours the TV measures: same hue, clearly coloured', () => {
+    // A real frame of 2026-12-17: grey-teal zones, saturation 0.2 at most.
+    const zone = [40, 60, 60];
+    const out = hctOf(ambientColour({ left: [zone], top: [zone, zone], right: [zone] }));
+    const measured = Hct.fromInt(argbFromRgb(40, 60, 60)).chroma;
+    // At least three times the measured chroma: a teal needs a lighter tone for it (it tops out
+    // near chroma 34.5 at tone 40), never past 60.
+    expect(out.chroma).toBeGreaterThanOrEqual(3 * measured);
+    expect(out.tone).toBeLessThanOrEqual(61);
+    expect(hueGap(out.hue, Hct.fromInt(argbFromRgb(40, 60, 60)).hue)).toBeLessThan(15);
+    expect(out.tone).toBeGreaterThanOrEqual(39);
   });
 
-  it('takes the zones it has when a side is missing', () => {
-    expect(ambientColour({ left: [], top: [[100, 0, 0]], right: [] })).toBe('rgb(100 0 0)');
+  it('lets the coloured zones lead over the grey ones', () => {
+    const grey = [60, 60, 60];
+    const out = hctOf(ambientColour({ left: [[200, 30, 30]], top: [grey, grey, grey, grey, grey], right: [grey] }));
+    expect(hueGap(out.hue, Hct.fromInt(argbFromRgb(200, 30, 30)).hue)).toBeLessThan(20);
+  });
+
+  it('keeps a grey or black picture as it is: a fade to black stays black', () => {
+    expect(ambientColour({ left: [[50, 50, 50]], top: [[50, 50, 50]], right: [[50, 50, 50]] }))
+      .toBe('rgb(50 50 50)');
+    expect(ambientColour({ left: [[0, 0, 0]], top: [[0, 0, 0]], right: [] })).toBe('rgb(0 0 0)');
   });
 });
