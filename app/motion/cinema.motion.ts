@@ -16,8 +16,9 @@ const LONG_SUMMARY = ('Amélie Poulain, serveuse à Montmartre, décide de chang
   + '小さな幸せを集める物語。 ' + 'قصة فتاة تغيّر حياة من حولها. ').repeat(8);
 // The living room with its TV as its own source: the screen that shows the film card in a pause.
 const SALON: Ecran = { ...ECRANS.salon, sources: [{
-  nom: 'TV', allumee: { entite: CINEMA.tv, etats: ['on'] }, titre: [FILM], sousTitre: [FILM],
-  affiche: [], progression: [FILM], transport: [], volume: [] }] };
+  nom: 'TV', allumee: { entite: CINEMA.tv, etats: ['on'] },   // policy: allow-fr (legacy `DeclarationSource` fields)
+  titre: [FILM], sousTitre: [FILM], affiche: [], progression: [FILM],   // policy: allow-fr (legacy `DeclarationSource` fields)
+  transport: [], volume: [] }] };
 
 const AMBIENT = 'home_desk/ambient';
 const BOUND = frameBound(FRAME_MS);
