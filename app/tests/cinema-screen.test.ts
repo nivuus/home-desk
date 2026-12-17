@@ -65,6 +65,23 @@ describe('cinema playing → ambient', () => {
     expect(m.racine.style.getPropertyValue('--amb-1')).toBe('rgb(50 50 50)');
   });
 
+  it('a hidden page writes no colour, and catches up when it is shown again', async () => {
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    try {
+      const m = await cinema(ECRANS.cuisine, false);
+      await m.diffuser(AMBIENT, FRAME);
+      hidden = true;
+      await m.diffuser(AMBIENT, NEXT);
+      expect(m.racine.style.getPropertyValue('--amb-1')).toBe('rgb(0 200 0)');
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(m.racine.style.getPropertyValue('--amb-1')).toBe('rgb(50 50 50)');
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
+    }
+  });
+
   it('a dark TV (null, read as {}) gives the night screen back', async () => {
     const m = await cinema(ECRANS.cuisine, false);
     await m.diffuser(AMBIENT, FRAME);

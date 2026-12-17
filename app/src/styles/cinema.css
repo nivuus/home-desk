@@ -15,11 +15,13 @@
   transition: --amb-0 200ms linear, --amb-1 200ms linear, --amb-2 200ms linear,
               --amb-3 200ms linear, --amb-4 200ms linear; }
 
-/* The paused film: the media card as the stack draws it, and the film's summary beside it, as
-   Plex sends it (any language and direction: `dir="auto"` on the node). */
-.cinema-film { flex: 1; display: flex; align-items: center; justify-content: center; gap: 32px;
-  padding: 24px; background: var(--md-surface-container-lowest); }
-.cinema-film .carte { flex: none; }
-.cinema-resume { flex: 0 1 420px; margin: 0; font-size: 18px; line-height: 1.45;
-  color: var(--md-on-surface-variant); overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; }
+/* The paused film, in the 343 x 585 frame: the media card as the stack draws it (311 x 264), and
+   under it the film's summary as Plex sends it (any language and direction: `dir="auto"` on the
+   node). The summary takes the height the card leaves and is cut at a whole line, never past the
+   frame: ten 22 px lines fit the ~270 px left under the card. */
+.cinema-film { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center;
+  gap: 16px; padding: 16px; box-sizing: border-box;
+  background: var(--md-surface-container-lowest); }
+.cinema-resume { flex: 0 1 auto; min-height: 0; width: 311px; margin: 0; font-size: 16px;
+  line-height: 22px; color: var(--md-on-surface-variant); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 10; overflow: hidden; }

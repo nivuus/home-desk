@@ -8,9 +8,9 @@
  *    (poster, title, summary, remaining time); the others show the night screen.
  *
  *  The night screen stands in whenever the chosen view has nothing true to show: no colour frame
- *  (the TV is dark or does not answer: the integration sends `null`), a pause with no title to
- *  name, or the tablet offline (the night screen says so; colours or a card would freeze on stale
- *  data without a word).
+ *  (the TV is dark or does not answer: the integration sends `null`), a pause with no film
+ *  title to name, or the tablet offline (the night screen says so; colours or a card would freeze
+ *  on stale data without a word).
  *
  *  No player state is ever read to decide: the pause comes from `CINEMA.pause` alone. The Cast
  *  player flaps through `buffering` on every seek and drops a held pause to `idle`; the screens
@@ -43,7 +43,10 @@ export function cinemaScreen(
   if (etat.lire(CINEMA.pause)?.etat !== 'on') return frame === null ? { view: 'night' } : { view: 'ambient' };
   const tv = sources.find((decl) => entitiesOf(decl).has(CINEMA.tv));
   const source = tv === undefined ? null : resoudreSource(etat, tv);
-  return source !== null && source.titre !== '' ? { view: 'film', source } : { view: 'night' };
+  // A title that is only the app's name (a player that dropped its metadata, `resoudreSource`)
+  // names no film: no card rather than a card titled "Plex".
+  const named = source !== null && source.titre !== '' && source.titre !== source.app;
+  return named ? { view: 'film', source } : { view: 'night' };
 }
 
 const isPixel = (p: unknown): p is number[] =>

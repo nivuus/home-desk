@@ -80,6 +80,13 @@ describe('cinemaScreen', () => {
     expect(cinemaScreen(etat, [TV], FRAME, false)).toEqual({ view: 'night' });
   });
 
+  it('cinema paused with only the app to name (Plex dropped its metadata): the night screen', () => {
+    const etat = house({
+      [CINEMA.mode]: ['on'], [CINEMA.pause]: ['on'], [CINEMA.tv]: ['on'], [FILM]: ['idle', { app_name: 'Plex' }],
+    });
+    expect(cinemaScreen(etat, [TV], FRAME, false)).toEqual({ view: 'night' });
+  });
+
   it('offline: the night screen (it says so), never colours or a card frozen on old data', () => {
     const etat = house({ [CINEMA.mode]: ['on'], [CINEMA.pause]: ['on'], [CINEMA.tv]: ['on'], [FILM]: ['paused', film] });
     expect(cinemaScreen(etat, [TV], FRAME, true)).toEqual({ view: 'night' });

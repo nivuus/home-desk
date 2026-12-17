@@ -35,10 +35,12 @@ export function subscribeAmbient(s: ScreenState): void {
     writeAmbient(s);
     if ((s.ambient !== null) !== had) s.dessiner();
   });
+  // A hidden page writes no colour (the screen is off, nobody sees it): it catches up when shown.
+  document.addEventListener('visibilitychange', () => writeAmbient(s));
 }
 
 function writeAmbient(s: ScreenState): void {
-  if (s.ambient === null) return;
+  if (s.ambient === null || document.hidden) return;
   ambientStops(s.ambient).forEach((colour, i) => s.racine.style.setProperty(`--amb-${i}`, colour));
 }
 
@@ -50,6 +52,7 @@ export function paintCinema(s: ScreenState, f: Frame, shown: CinemaScreen): void
   closeGuestWifi();
   if (shown.view === 'ambient') {
     s.ancreProgression = null;
+    writeAmbient(s);
     s.moteur.peindre(html`<div class="cinema-ambient" data-mvt="vue:cinema-ambient" @pointerdown=${() => reveiller(s)}></div>`);
     return;
   }

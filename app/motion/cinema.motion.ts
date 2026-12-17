@@ -11,6 +11,9 @@ import type { FakeHomeAssistant } from './fake-ha';
 import type { Ecran } from '../src/screen-types';
 
 const FILM = 'media_player.film';
+// Longer than the frame holds, in three scripts: the summary must be cut, never overflow.
+const LONG_SUMMARY = ('Amélie Poulain, serveuse à Montmartre, décide de changer la vie des autres. '
+  + '小さな幸せを集める物語。 ' + 'قصة فتاة تغيّر حياة من حولها. ').repeat(8);
 // The living room with its TV as its own source: the screen that shows the film card in a pause.
 const SALON: Ecran = { ...ECRANS.salon, sources: [{
   nom: 'TV', allumee: { entite: CINEMA.tv, etats: ['on'] }, titre: [FILM], sousTitre: [FILM],
@@ -67,11 +70,27 @@ test.describe('cinema mode', () => {
     expect(tablet.errors).toEqual([]);
   });
 
+  test('the field crosses from one frame to the next instead of stepping', async ({ browser }) => {
+    tablet = await Tablet.open(browser, ECRANS.cuisine, house(true));
+    await tablet.send(AMBIENT, colour(0, 0, 0));
+    await tablet.frames(1000);
+    const left = () => tablet.page.evaluate(() =>
+      getComputedStyle(document.querySelector('.cinema-ambient')!).getPropertyValue('--amb-0').trim());
+    expect(await left()).toBe('rgb(0, 0, 0)');
+    await tablet.send(AMBIENT, colour(200, 0, 0));
+    await tablet.frames(96);
+    const midway = await left();
+    expect(midway, 'half way through the transition').not.toBe('rgb(0, 0, 0)');
+    expect(midway, 'half way through the transition').not.toBe('rgb(200, 0, 0)');
+    await tablet.frames(400);
+    expect(await left()).toBe('rgb(200, 0, 0)');
+  });
+
   test('a pause crosses from the colour field to the film card on the TV\'s screen', async ({ browser }) => {
     tablet = await Tablet.open(browser, SALON, (ha) => {
       house(true)(ha);
       ha.seed(CINEMA.tv, 'on');
-      ha.seed(FILM, 'playing', { media_title: 'Film', media_summary: 'Summary.', media_duration: 6000,
+      ha.seed(FILM, 'playing', { media_title: 'Film', media_summary: LONG_SUMMARY, media_duration: 6000,
                                  media_position: 1000, media_position_updated_at: new Date(0).toISOString() });
     });
     await tablet.send(AMBIENT, colour(0, 80, 200));
@@ -81,6 +100,16 @@ test.describe('cinema mode', () => {
 
     expectContinuous(frames);
     expect(await tablet.page.locator('.cinema-film .carte').count()).toBe(1);
+    // Real layout: the card and the summary inside the 343 x 585 frame, one under the other.
+    const card = (await tablet.page.locator('.cinema-film .carte').boundingBox())!;
+    const summary = (await tablet.page.locator('.cinema-resume').boundingBox())!;
+    for (const box of [card, summary]) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(343);
+      expect(box.y + box.height).toBeLessThanOrEqual(585);
+    }
+    expect(summary.y).toBeGreaterThanOrEqual(card.y + card.height);
+    expect(summary.height).toBeGreaterThan(100);
     expect(last.ghosts, 'ghosts left on screen at rest').toBe(0);
     expect(tablet.errors).toEqual([]);
   });
