@@ -26,6 +26,8 @@ export class FakeHomeAssistant {
   private eventsSubscription: number | undefined;
   /** The `subscribe_entities` subscriptions of the page, by request id, with the ids each names. */
   private readonly entitySubscriptions = new Map<number, Set<string>>();
+  /** The page's `home_desk/*` subscription commands, by type, with their request id. */
+  private readonly commandSubscriptions = new Map<string, number>();
 
   /** `now` is read from the page, whose clock the test drives: a state stamped with the wall
    *  clock of the machine would look minutes old, or in the future, to the screen. */
@@ -61,6 +63,14 @@ export class FakeHomeAssistant {
         id, type: 'event', event: { c: { [entity]: { '+': { s: state, a: attributes, lc: Date.parse(at) / 1000 } } } },
       }));
     }
+  }
+
+  /** Sends one event of the page's subscription command `type` (`home_desk/ambient`), as the
+   *  integration does. */
+  event(type: string, payload: unknown): void {
+    const id = this.commandSubscriptions.get(type);
+    if (this.socket === undefined || id === undefined) throw new Error(`the page is not subscribed to ${type}`);
+    this.socket.send(JSON.stringify({ id, type: 'event', event: payload }));
   }
 
   /** A state as `subscribe_entities` compresses it (`as_compressed_state`, Home Assistant core). */
@@ -131,7 +141,10 @@ export class FakeHomeAssistant {
       default:
         // `home_desk/abonner`, `home_desk/animations`, `home_stock/*`: a subscription that never
         // fires is an answer the app already handles; anything else is an integration not there.
-        if (String(m.type).startsWith('home_desk/')) reply(null);
+        if (String(m.type).startsWith('home_desk/')) {
+          this.commandSubscriptions.set(String(m.type), m.id as number);
+          reply(null);
+        }
         else refuse('unknown_command');
     }
   }

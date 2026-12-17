@@ -19,6 +19,7 @@ import type { Prevision } from '../meteo';
 import type { Evenement } from '../agenda';
 import type { createTaskCheck, createArming } from '../cochage';
 import type { AnimationEnCours } from '../animation';
+import type { AmbientFrame } from '../cinema';
 import { EMPTY_HOUSE, type House } from '../configuration';
 import type { MediaPin } from '../media-choice';
 import type { MeasuredCard } from './card-tones';
@@ -166,6 +167,10 @@ export class ScreenState {
   // below): one token per call to `reveiller()`, a single winner, see its docstring.
   reveilNuit = false;
   jetonReveil = 0;
+
+  /** The last Ambilight frame pushed by `home_desk/ambient` (`boot/cinema.ts`), `null` while the
+   *  TV gives none. */
+  ambient: AmbientFrame | null = null;
 
   /** The media sources and appliances shared by the house (`home_desk/maison`), loaded with the
    *  screen; the page reloads when they change, so they are fixed for its lifetime. */

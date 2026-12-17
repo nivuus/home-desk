@@ -88,6 +88,12 @@ SNOOZE_KEY_MAX = 255
 # `hass.data` slot of the single `plus_tard.Snoozes` of this Home Assistant run.
 DATA_SNOOZES = f"{DOMAIN}_snoozes"
 
+# The Ambilight colours in cinema mode (`ambient.py`): `home_desk/ambient`
+# {"tv": ..., "while_on": ...} streams the TV's zones while `while_on` is on.
+WS_AMBIENT = f"{DOMAIN}/ambient"
+# `hass.data` slot of the single `ambient.AmbientHub` of this run.
+DATA_AMBIENT = f"{DOMAIN}_ambient"
+
 # The HTTP path of the tablet entry document (`page.py`). It is the
 # `startURL` typed into each tablet's Fully Kiosk, with `?ecran=<nom>`.
 URL_PAGE = f"/{DOMAIN}/tablette"

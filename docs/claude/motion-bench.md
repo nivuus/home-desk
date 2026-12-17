@@ -40,6 +40,10 @@ all of them pass (20 of 20 over five repeats). The kitchen measurement of 2026-1
 150–160 ms apart, ghosts stacked for 1.3 s on the tablet) is NOT reproduced here: at 160 ms the
 bench is continuous with or without the fix.
 
+The cinema scenarios (`motion/cinema.motion.ts`, 2026-12-17) push colour frames through
+`Tablet.send` (an event of a subscription command). They caught the colour field sliding out
+and vanishing in one frame when cinema mode ended; the cinema views now dissolve.
+
 ## Looking at a failure
 
 `MOTION_SHOTS=<dir> npx playwright test -g '<name>'` writes one PNG per frame, named by its

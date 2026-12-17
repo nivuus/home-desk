@@ -15,6 +15,7 @@ import './styles/media.css';
 import './styles/pantry.css';
 import './styles/vacuum.css';
 import './styles/wifi.css';
+import './styles/cinema.css';
 import './styles/printer.css';
 import './styles/reminders.css';
 import './styles/animation.css';

@@ -80,6 +80,9 @@ export type SourceResolue = {
   allumee: boolean;
   titre: string;
   sousTitre: string;
+  /** `media_summary` of the entity the title was read on (a film's synopsis), as it is sent:
+   *  any language, never transformed. */
+  summary?: string;
   affiche?: string;
   /** Revue tâche 15 : porte désormais `majLe` (`media_position_updated_at`) et `avance`, sans
    *  quoi le rail ne pouvait pas être décompté côté navigateur — cf. `progression.ts`. */
@@ -184,7 +187,8 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
   // metadata — a case the spec plans for, not an accident.
   const titled = premier(etat, decl.titre, (e) => {
     const title = texte(e.attributs['media_title']);
-    return title === undefined ? undefined : { title, app: texte(e.attributs['app_name']) };
+    return title === undefined ? undefined
+      : { title, app: texte(e.attributs['app_name']), summary: texte(e.attributs['media_summary']) };
   });
   const app = titled !== undefined
     ? titled.app
@@ -253,5 +257,6 @@ export function resoudreSource(etat: Etat, decl: DeclarationSource): SourceResol
     return { entite: id, niveau: undefined, parPas: true };
   });
 
-  return { nom: decl.nom, piece: decl.piece, ...(app !== undefined ? { app } : {}), joue, active, allumee, titre, sousTitre, affiche, progression, transport, volume };   // policy: allow-fr (legacy `SourceResolue` fields)
+  const summary = titled?.summary;
+  return { nom: decl.nom, piece: decl.piece, ...(app !== undefined ? { app } : {}), ...(summary !== undefined ? { summary } : {}), joue, active, allumee, titre, sousTitre, affiche, progression, transport, volume };   // policy: allow-fr (legacy `SourceResolue` fields)
 }

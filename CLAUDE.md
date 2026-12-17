@@ -213,6 +213,17 @@ suivantes par une convention de dépôt, sans filet automatique :
   Home Assistant and fails when a replaced state comes back or a state pops within one frame.
   Judge an animation change there before judging it on the wall.
 
+## Index — cinema mode (lot 3 of `docs/superpowers/specs/2026-12-17-cinema-mode-design.md`, branch `docs/cinema-mode-design`)
+
+- While `input_boolean.mode_cinema` is on (`CINEMA` in `app/src/ecran.ts`), `app/src/cinema.ts`
+  picks the view (ambient field, film card on the screen whose own source names the TV, night
+  screen); `app/src/boot/cinema.ts` paints it and writes the colours as CSS properties, never
+  through a render. The pause is `input_boolean.cinema_paused`, never a player state.
+- Colours: `custom_components/home_desk/ambient.py`, `home_desk/ambient {tv, while_on}`, reads
+  `ambilight/measured` through the core `philips_js` entry's client, gated server-side.
+- `tablettes_presence_lit` keeps the screens on in cinema mode and ignores the TV players then.
+- Cinema views dissolve like the night screen (`AMBIENT_VIEWS`, `app/src/mouvement/diff.ts`).
+
 ## Index — maison et carte média (détail : `docs/claude/maison-et-budget-media.md`)
 
 - **Sous-entrée maison** (`SUBENTRY_HOUSE = "maison"`, `maison.py`
