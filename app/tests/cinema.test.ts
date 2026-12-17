@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { Etat } from '../src/etat';
 import { CINEMA } from '../src/ecran';
-import { ambientFrom, ambientStops, cinemaScreen, type AmbientFrame } from '../src/cinema';
+import { ambientFrom, ambientColour, cinemaScreen, type AmbientFrame } from '../src/cinema';
 import type { DeclarationSource } from '../src/media';
 
 const FILM = 'media_player.film';
@@ -106,15 +106,13 @@ describe('ambientFrom', () => {
   });
 });
 
-describe('ambientStops', () => {
-  it('lays the zones left to right: left side, the top in thirds, right side', () => {
-    const top = [[30, 0, 0], [60, 0, 0], [90, 0, 0], [0, 30, 0], [0, 60, 0], [0, 0, 30], [0, 0, 60]];
-    expect(ambientStops({ left: [[10, 10, 10], [20, 20, 20], [30, 30, 30]], top, right: [[1, 2, 3]] }))
-      .toEqual(['rgb(20 20 20)', 'rgb(60 0 0)', 'rgb(0 45 0)', 'rgb(0 0 45)', 'rgb(1 2 3)']);
+describe('ambientColour', () => {
+  it('is one plain colour, the mean of every zone the TV reports', () => {
+    expect(ambientColour({ left: [[30, 0, 0]], top: [[0, 60, 0], [0, 0, 90]], right: [[0, 0, 0]] }))
+      .toBe('rgb(8 15 23)');
   });
 
-  it('fills a side the TV did not report from the zones it did', () => {
-    expect(ambientStops({ left: [], top: [[100, 0, 0]], right: [] }))
-      .toEqual(Array(5).fill('rgb(100 0 0)'));
+  it('takes the zones it has when a side is missing', () => {
+    expect(ambientColour({ left: [], top: [[100, 0, 0]], right: [] })).toBe('rgb(100 0 0)');
   });
 });

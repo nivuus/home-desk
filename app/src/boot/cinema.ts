@@ -2,20 +2,21 @@
  *  views (`cinema.ts` decides which). `dessiner()` (`boot/draw.ts`) paints them; the colours
  *  themselves never go through it.
  *
- *  The field is painted once, as a node whose gradient reads five custom properties
- *  (`--amb-0`…`--amb-4`, `styles/cinema.css`). Each colour frame then only writes those
- *  properties on the screen's root: no render, no motion engine, five times a second. The
- *  properties are registered as colours, so the field crosses from one frame to the next in a CSS
- *  transition as long as the integration's period, instead of stepping. */
+ *  The field is painted once, as a node whose background reads one custom property (`--amb`,
+ *  `styles/cinema.css`). Each colour frame then only writes that property on the screen's root:
+ *  no render, no motion engine, five times a second. The property is registered as a colour, so
+ *  the field crosses from one frame to the next in a CSS transition as long as the integration's
+ *  period, instead of stepping. */
 import { html } from 'lit';
 import { CINEMA } from '../ecran';
-import { ambientFrom, ambientStops, type CinemaScreen } from '../cinema';
+import { ambientFrom, ambientColour, type CinemaScreen } from '../cinema';
 import { sourceKey } from '../media-choice';
 import { ancrerProgression } from '../progression';
-import { renderCardFrame } from '../rendu/card-frame';
+import { renderCardFrame, urlSure } from '../rendu/card-frame';
 import { rendreNuit } from '../rendu/nuit';
 import { closeGuestWifi } from '../rendu/wifi-invites';
 import { sourceFrame } from '../cards/media';
+import { posterOf } from '../rendu/media';
 import { afterCardPaint, afterPlainCardPaint } from './card-tones';
 import { horlogeMonotone } from './constants';
 import { reveiller } from './timers';
@@ -41,7 +42,7 @@ export function subscribeAmbient(s: ScreenState): void {
 
 function writeAmbient(s: ScreenState): void {
   if (s.ambient === null || document.hidden) return;
-  ambientStops(s.ambient).forEach((colour, i) => s.racine.style.setProperty(`--amb-${i}`, colour));
+  s.racine.style.setProperty('--amb', ambientColour(s.ambient));
 }
 
 /** Paints the cinema view `shown`. On the field and on the night screen a touch wakes the usual
@@ -62,13 +63,29 @@ export function paintCinema(s: ScreenState, f: Frame, shown: CinemaScreen): void
     return;
   }
   const src = shown.source;
-  const card = sourceFrame(`cinema:${sourceKey(src)}`, src, f, s, false);
-  // The summary is Plex's text, shown as sent, in any language and direction.
+  const media = sourceFrame(`cinema:${sourceKey(src)}`, src, f, s, false);
+  // The media card, grown to the whole frame: its blurred poster fills the screen, the poster
+  // itself stands whole in the middle (a background, `contain`: never cropped, never in the
+  // tone measure), then a few lines of the summary and the card's own progress and buttons. The
+  // summary is Plex's text, shown as sent, in any language and direction; it is a tone box like
+  // every text on a poster card, so it reads on the blur without a plate.
+  // The sharp poster needs no tones (no text is read on it): it shows from the first paint, while
+  // the blurred background waits for its tones like every poster card (`imageToPaint`).
+  const poster = posterOf(src);
+  const card = {
+    ...media,
+    className: `${media.className ?? ''} cinema-film-card`,
+    middle: html`
+      ${poster !== undefined
+        ? html`<div class="cinema-affiche" style="background-image:url('${urlSure(poster)}')"></div>`
+        : ''}
+      ${src.summary
+        ? html`<p class="cinema-resume" dir="auto" data-tone-box data-mvt="detail:cinema-resume">${src.summary}</p>`
+        : ''}
+      ${media.middle}`,
+  };
   s.moteur.peindre(html`
-    <div class="cinema-film" data-mvt="vue:cinema-film">
-      ${renderCardFrame(card)}
-      ${src.summary ? html`<p class="cinema-resume" dir="auto" data-mvt="detail:cinema-resume">${src.summary}</p>` : ''}
-    </div>`);
+    <div class="cinema-film" data-mvt="vue:cinema-film">${renderCardFrame(card)}</div>`);
   // The same after-paint duties as the stack's media card (`afterStackPaint`): the remaining time
   // keeps counting if play resumes before the next paint, and the poster's tones are measured.
   s.ancreProgression = ancrerProgression(src.progression, f.maintenantMs, horlogeMonotone());

@@ -1320,33 +1320,33 @@ body {
   font-size: 17px; color: var(--md-on-surface-variant); }
 .wifi-absent svg { width: 48px; height: 48px; }
 
-/* Cinema mode (boot/cinema.ts). The ambient field: five colours from the TV's Ambilight, left
-   side, the top in thirds, right side, laid left to right. They are written on the screen's root
-   five times a second; registered as colours, they cross from one frame to the next in a linear
-   transition as long as that period, so the field moves instead of stepping. A gradient of
-   custom properties is the one way to transition a gradient: `background-image` itself does not
-   interpolate. No filter, no blur: a full-screen blur is what the old tablets cannot afford. */
-@property --amb-0 { syntax: '<color>'; inherits: true; initial-value: black; }
-@property --amb-1 { syntax: '<color>'; inherits: true; initial-value: black; }
-@property --amb-2 { syntax: '<color>'; inherits: true; initial-value: black; }
-@property --amb-3 { syntax: '<color>'; inherits: true; initial-value: black; }
-@property --amb-4 { syntax: '<color>'; inherits: true; initial-value: black; }
+/* Cinema mode (boot/cinema.ts). The ambient field: one plain colour, the mean of the TV's
+   Ambilight zones, written on the screen's root five times a second. Registered as a colour, it
+   crosses from one frame to the next in a linear transition as long as that period, so the field
+   moves instead of stepping. No filter, no blur: the old tablets cannot afford a full-screen one. */
+@property --amb { syntax: '<color>'; inherits: true; initial-value: black; }
 
-.cinema-ambient { flex: 1; align-self: stretch;
-  background: linear-gradient(90deg, var(--amb-0), var(--amb-1), var(--amb-2), var(--amb-3), var(--amb-4));
-  transition: --amb-0 200ms linear, --amb-1 200ms linear, --amb-2 200ms linear,
-              --amb-3 200ms linear, --amb-4 200ms linear; }
+.cinema-ambient { flex: 1; align-self: stretch; background-color: var(--amb);
+  transition: --amb 200ms linear; }
 
-/* The paused film, in the 343 x 585 frame: the media card as the stack draws it (311 x 264), and
-   under it the film's summary as Plex sends it (any language and direction: `dir="auto"` on the
-   node). The summary takes the height the card leaves and is cut at a whole line, never past the
-   frame: ten 22 px lines fit the ~270 px left under the card. */
-.cinema-film { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center;
-  gap: 16px; padding: 16px; box-sizing: border-box;
-  background: var(--md-surface-container-lowest); }
-.cinema-resume { flex: 0 1 auto; min-height: 0; width: 311px; margin: 0; font-size: 16px;
-  line-height: 22px; color: var(--md-on-surface-variant); overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 10; overflow: hidden; }
+/* The paused film: the media card grown to the whole 343 x 585 frame (owner, 2026-12-17: the
+   small card with the summary under it read as a wall of text). The blurred poster of the card
+   fills the screen; the poster itself stands whole in the middle and takes the room the text
+   leaves; the summary is three lines, cut at a whole line. No plate, no veil behind any text
+   (owner's choice for the media card, 2026-10-28): the card's own tones keep it readable. */
+.cinema-film { flex: 1; min-height: 0; display: flex; }
+.cinema-film > .carte.cinema-film-card { width: auto; height: auto; flex: 1; border-radius: 0;
+  padding: 20px 20px 12px; }
+.cinema-film-card .titre { font-size: 20px; line-height: 1.26; }
+.cinema-film-card .milieu { justify-content: flex-end; gap: 12px; }
+.cinema-affiche { flex: 1; min-height: 0; background-size: contain; background-repeat: no-repeat;
+  background-position: center; }
+/* A flex item keeps its whole content height under `-webkit-line-clamp` (Chromium): the clamp
+   draws the ellipsis, `max-height` bounds the box to the same three lines, else a long summary
+   takes the poster's room (measured: 660 px, the poster squeezed to 0). */
+.cinema-resume { flex: none; margin: 0; font-size: 16px; line-height: 22px; max-height: 66px;
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3; overflow: hidden; }
 
 /* The printer card (`cards/printer.ts`): its middle, the AMS spools and the camera overlay. Its own
    file, like vacuum.css: cards.css holds the frame every card shares.

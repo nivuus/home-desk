@@ -24,6 +24,7 @@ const NEXT = { left: [[0, 0, 0]], top: [[50, 50, 50]], right: [[0, 0, 0]] };
 const FILM_ATTRIBUTES = {
   media_title: 'Le Fabuleux Destin d’Amélie Poulain', media_summary: 'Paris, 1997. Amélie…',
   media_duration: 7320, media_position: 3000, media_position_updated_at: '2026-08-01T12:00:00+00:00',
+  entity_picture: 'https://example.invalid/poster.jpg',
 };
 
 async function cinema(piece: Ecran, paused: boolean): Promise<Montage> {
@@ -51,18 +52,17 @@ describe('cinema playing → ambient', () => {
       await m.diffuser(AMBIENT, FRAME);
       expect(shows(m, '.cinema-ambient')).toBe(true);
       expect(shows(m, '.nuit')).toBe(false);
-      expect(m.racine.style.getPropertyValue('--amb-0')).toBe('rgb(200 0 0)');
-      expect(m.racine.style.getPropertyValue('--amb-4')).toBe('rgb(0 0 200)');
+      expect(m.racine.style.getPropertyValue('--amb')).toBe('rgb(67 67 67)');
     }
   });
 
-  it('a new frame moves the colours on the field already painted', async () => {
+  it('a new frame moves the colour on the field already painted', async () => {
     const m = await cinema(ECRANS.cuisine, false);
     await m.diffuser(AMBIENT, FRAME);
     const field = m.racine.querySelector('.cinema-ambient');
     await m.diffuser(AMBIENT, NEXT);
     expect(m.racine.querySelector('.cinema-ambient')).toBe(field);
-    expect(m.racine.style.getPropertyValue('--amb-1')).toBe('rgb(50 50 50)');
+    expect(m.racine.style.getPropertyValue('--amb')).toBe('rgb(17 17 17)');
   });
 
   it('a hidden page writes no colour, and catches up when it is shown again', async () => {
@@ -73,10 +73,10 @@ describe('cinema playing → ambient', () => {
       await m.diffuser(AMBIENT, FRAME);
       hidden = true;
       await m.diffuser(AMBIENT, NEXT);
-      expect(m.racine.style.getPropertyValue('--amb-1')).toBe('rgb(0 200 0)');
+      expect(m.racine.style.getPropertyValue('--amb')).toBe('rgb(67 67 67)');
       hidden = false;
       document.dispatchEvent(new Event('visibilitychange'));
-      expect(m.racine.style.getPropertyValue('--amb-1')).toBe('rgb(50 50 50)');
+      expect(m.racine.style.getPropertyValue('--amb')).toBe('rgb(17 17 17)');
     } finally {
       delete (document as { hidden?: boolean }).hidden;
     }
@@ -128,6 +128,10 @@ describe('cinema paused → film card on salon, night elsewhere', () => {
     const summary = film!.querySelector<HTMLElement>('.cinema-resume')!;
     expect(summary.textContent).toBe('Paris, 1997. Amélie…');
     expect(summary.getAttribute('dir')).toBe('auto');
+    // The card is the whole frame: the summary sits inside it, under the poster shown whole.
+    expect(summary.closest('.carte')).not.toBeNull();
+    const poster = film!.querySelector<HTMLElement>('.carte .cinema-affiche');
+    expect(poster?.style.backgroundImage).toContain('poster.jpg');
     expect(shows(m, '.cinema-ambient')).toBe(false);
   });
 

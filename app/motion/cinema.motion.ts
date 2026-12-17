@@ -17,12 +17,17 @@ const LONG_SUMMARY = ('Amélie Poulain, serveuse à Montmartre, décide de chang
 // The living room with its TV as its own source: the screen that shows the film card in a pause.
 const SALON: Ecran = { ...ECRANS.salon, sources: [{
   nom: 'TV', allumee: { entite: CINEMA.tv, etats: ['on'] },   // policy: allow-fr (legacy `DeclarationSource` fields)
-  titre: [FILM], sousTitre: [FILM], affiche: [], progression: [FILM],   // policy: allow-fr (legacy `DeclarationSource` fields)
+  titre: [FILM], sousTitre: [FILM], affiche: [FILM], progression: [FILM],   // policy: allow-fr (legacy `DeclarationSource` fields)
   transport: [], volume: [] }] };
 
 const AMBIENT = 'home_desk/ambient';
 const BOUND = frameBound(FRAME_MS);
-const colour = (r: number, g: number, b: number) => ({ left: [[r, g, b]], top: [[g, b, r]], right: [[b, r, g]] });
+// A 2:3 poster, as Plex sends one, inline so the bench needs no server.
+const POSTER = 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#a33"/>'
+  + '<rect y="300" width="400" height="300" fill="#225"/></svg>');
+// Every zone the same colour: the field shows their mean, one plain colour.
+const colour = (r: number, g: number, b: number) => ({ left: [[r, g, b]], top: [[r, g, b]], right: [[r, g, b]] });
 
 function house(on: boolean) {
   return (ha: FakeHomeAssistant): void => {
@@ -66,7 +71,7 @@ test.describe('cinema mode', () => {
     }
     expectContinuous(frames);
     expect(await tablet.page.locator('.cinema-ambient').count()).toBe(1);
-    expect(await tablet.page.evaluate(() => document.getElementById('app')!.style.getPropertyValue('--amb-0')))
+    expect(await tablet.page.evaluate(() => document.getElementById('app')!.style.getPropertyValue('--amb')))
       .toBe('rgb(180 75 100)');
     expect(tablet.errors).toEqual([]);
   });
@@ -76,7 +81,7 @@ test.describe('cinema mode', () => {
     await tablet.send(AMBIENT, colour(0, 0, 0));
     await tablet.frames(1000);
     const left = () => tablet.page.evaluate(() =>
-      getComputedStyle(document.querySelector('.cinema-ambient')!).getPropertyValue('--amb-0').trim());
+      getComputedStyle(document.querySelector('.cinema-ambient')!).getPropertyValue('--amb').trim());
     expect(await left()).toBe('rgb(0, 0, 0)');
     await tablet.send(AMBIENT, colour(200, 0, 0));
     await tablet.frames(96);
@@ -92,7 +97,8 @@ test.describe('cinema mode', () => {
       house(true)(ha);
       ha.seed(CINEMA.tv, 'on');
       ha.seed(FILM, 'playing', { media_title: 'Film', media_summary: LONG_SUMMARY, media_duration: 6000,
-                                 media_position: 1000, media_position_updated_at: new Date(0).toISOString() });
+                                 media_position: 1000, media_position_updated_at: new Date(0).toISOString(),
+                                 entity_picture: POSTER });
     });
     await tablet.send(AMBIENT, colour(0, 80, 200));
     await tablet.frames(1000);
@@ -101,16 +107,21 @@ test.describe('cinema mode', () => {
 
     expectContinuous(frames);
     expect(await tablet.page.locator('.cinema-film .carte').count()).toBe(1);
-    // Real layout: the card and the summary inside the 343 x 585 frame, one under the other.
+    // Real layout: the card fills the 343 x 585 frame, the poster is shown whole and large in it,
+    // and the summary is a few lines inside the card, never a wall of text under it.
     const card = (await tablet.page.locator('.cinema-film .carte').boundingBox())!;
-    const summary = (await tablet.page.locator('.cinema-resume').boundingBox())!;
-    for (const box of [card, summary]) {
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(343);
-      expect(box.y + box.height).toBeLessThanOrEqual(585);
+    expect(card.width).toBeGreaterThanOrEqual(340);
+    expect(card.height).toBeGreaterThanOrEqual(580);
+    const poster = (await tablet.page.locator('.cinema-film .cinema-affiche').boundingBox())!;
+    expect(poster.height, 'the poster is the centre of the card').toBeGreaterThan(220);
+    const summary = (await tablet.page.locator('.cinema-film .carte .cinema-resume').boundingBox())!;
+    for (const box of [poster, summary]) {
+      expect(box.x).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(card.y + card.height);
     }
-    expect(summary.y).toBeGreaterThanOrEqual(card.y + card.height);
-    expect(summary.height).toBeGreaterThan(100);
+    expect(summary.y).toBeGreaterThanOrEqual(poster.y + poster.height);
+    expect(summary.height, 'three lines at most').toBeLessThanOrEqual(3 * 22 + 1);
     expect(last.ghosts, 'ghosts left on screen at rest').toBe(0);
     expect(tablet.errors).toEqual([]);
   });

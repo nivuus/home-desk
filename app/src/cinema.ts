@@ -66,12 +66,9 @@ function average(zones: number[][]): number[] | null {
   return [0, 1, 2].map((c) => Math.round(zones.reduce((sum, p) => sum + p[c], 0) / zones.length));
 }
 
-/** The five colours of the field, left to right: the left side, the top in three thirds, the
- *  right side, each the mean of its zones. A part the TV did not report takes the mean of all. */
-export function ambientStops(frame: AmbientFrame): string[] {
-  const third = (i: number) => frame.top.filter((_, j) => Math.floor((j * 3) / frame.top.length) === i);
-  const all = average([...frame.left, ...frame.top, ...frame.right]) ?? [0, 0, 0];
-  return [frame.left, third(0), third(1), third(2), frame.right]
-    .map((zones) => average(zones) ?? all)
-    .map(([r, g, b]) => `rgb(${r} ${g} ${b})`);
+/** The colour of the field: one plain colour, the mean of every zone the TV reports (the owner
+ *  chose plain colours over the left-to-right gradient, 2026-12-17). */
+export function ambientColour(frame: AmbientFrame): string {
+  const [r, g, b] = average([...frame.left, ...frame.top, ...frame.right]) ?? [0, 0, 0];
+  return `rgb(${r} ${g} ${b})`;
 }
