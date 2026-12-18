@@ -70,8 +70,12 @@ export function ambientFrom(event: Record<string, unknown>): AmbientFrame | null
 /** Slope of the saturation curve at grey: a faint tint comes out this much stronger, a saturated
  *  colour is left alone (0 stays 0, 1 stays 1). */
 const VIVID = 9;
-/** Below 1, lifts the dark pictures so that their colour reads on the panels; black stays black. */
-const LIFT = 0.65;
+/** The same curve on the brightness: the TV measures its zones far darker than its own light shows
+ *  them, and the tablets show the field at their least backlight. Black stays black. */
+const LIFT = 8;
+
+/** Raises `x` (0..1) by a factor `slope` near 0, less and less up to 1; 0 and 1 stay put. */
+const raise = (x: number, slope: number): number => slope * x / (1 + (slope - 1) * x);
 
 /** The colour of the field: one plain colour (owner, 2026-12-17), the revived mean of the zones on
  *  the `side` of the picture the screen stands on; of every zone when the screen has no side, or
@@ -82,9 +86,9 @@ export function ambientColour(frame: AmbientFrame, side: AmbientSide | undefined
   const mean = [0, 1, 2].map((c) => zones.reduce((sum, zone) => sum + zone[c], 0) / zones.length);
   const max = Math.max(...mean);
   if (!(max > 0)) return 'rgb(0 0 0)';
-  const value = 255 * (max / 255) ** LIFT;
+  const value = 255 * raise(max / 255, LIFT);
   const saturation = 1 - Math.min(...mean) / max;
-  // New saturation over the measured one, `VIVID * s / (1 + (VIVID - 1) * s)` divided by `s`.
-  const gain = VIVID / (1 + (VIVID - 1) * saturation);
+  // The raised saturation over the measured one; a grey has none to raise.
+  const gain = saturation > 0 ? raise(saturation, VIVID) / saturation : 1;
   return `rgb(${mean.map((c) => Math.round(value * (1 - gain * (1 - c / max)))).join(' ')})`;
 }

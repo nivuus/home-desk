@@ -76,13 +76,25 @@ automation:
     below: 30
   - trigger: time_pattern
     minutes: /10
+  # Cinema mode, its pause and its resume change the brightness at once.
+  - trigger: state
+    entity_id:
+    - input_boolean.mode_cinema
+    - input_boolean.cinema_paused
+  variables:
+    # The tablets show the Ambilight colour: the least brightness, whatever the light
+    # sensor and the bulbs following the Ambilight say (owner, 2026-12-18). A paused
+    # film shows its card, which is read: the usual rule applies.
+    ambilight: '{{ is_state(''input_boolean.mode_cinema'', ''on'') and not is_state(''input_boolean.cinema_paused'',
+      ''on'') }}'
   # An unknown or unavailable reading is not darkness: leave the brightness as it is.
   conditions:
   - condition: template
-    value_template: '{{ states(''sensor.capteur_humain_eclairement'') | is_number }}'
+    value_template: '{{ ambilight or states(''sensor.capteur_humain_eclairement'') | is_number }}'
   actions:
   - variables:
-      lux: '{{ states(''sensor.capteur_humain_eclairement'') | float }}'
+      # Only read outside the Ambilight, where the condition above makes it a number.
+      lux: '{{ states(''sensor.capteur_humain_eclairement'') | float(0) }}'
   - repeat:
       for_each:
       - entite: number.tablette_cuisine_screen_brightness
@@ -93,7 +105,7 @@ automation:
         lumiere: light.bureau
       sequence:
       - variables:
-          cible: '{% if lux >= 150 %}220{% elif lux >= 30 %}130{% elif is_state(repeat.item.lumiere, ''on'')
+          cible: '{% if ambilight %}15{% elif lux >= 150 %}220{% elif lux >= 30 %}130{% elif is_state(repeat.item.lumiere, ''on'')
             %}130{% else %}15{% endif %}'
       - alias: N'écrire que si la valeur CHANGE, et jamais vers une tablette muette
         if:

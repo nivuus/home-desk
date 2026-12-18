@@ -69,3 +69,45 @@ async def test_a_numeric_light_reading_still_sets_brightness(hass, brightness_ca
     await _next_tick(hass)
     assert sorted(e for c in brightness_calls for e in c.data["entity_id"]) == sorted(TABLETS)
     assert {c.data["value"] for c in brightness_calls} == {220}
+
+
+def _written(calls):
+    """The last value written to each tablet."""
+    return {e: c.data["value"] for c in calls for e in c.data["entity_id"]}
+
+
+async def test_the_ambilight_field_is_shown_at_the_least_brightness(hass, brightness_calls):
+    """Cinema mode, film playing: the least brightness at once, whatever the
+    light sensor and the bulbs following the Ambilight say."""
+    hass.states.async_set(SENSOR, "200")
+    hass.states.async_set("light.lumiere_salon", "on")
+    hass.states.async_set("input_boolean.cinema_paused", "off")
+    hass.states.async_set("input_boolean.mode_cinema", "off")
+    await hass.async_block_till_done()
+    brightness_calls.clear()
+    hass.states.async_set("input_boolean.mode_cinema", "on")
+    await hass.async_block_till_done()
+    assert _written(brightness_calls) == dict.fromkeys(TABLETS, 15)
+
+
+async def test_the_ambilight_field_needs_no_light_reading(hass, brightness_calls):
+    hass.states.async_set(SENSOR, "unavailable")
+    hass.states.async_set("input_boolean.cinema_paused", "off")
+    hass.states.async_set("input_boolean.mode_cinema", "on")
+    await hass.async_block_till_done()
+    assert _written(brightness_calls) == dict.fromkeys(TABLETS, 15)
+
+
+@pytest.mark.parametrize("entity, state", [
+    ("input_boolean.cinema_paused", "on"), ("input_boolean.mode_cinema", "off")])
+async def test_a_pause_or_the_end_brings_the_usual_brightness_back(
+        hass, brightness_calls, entity, state):
+    """The film card is there to be read, and the usual screens too."""
+    hass.states.async_set(SENSOR, "200")
+    hass.states.async_set("input_boolean.cinema_paused", "off")
+    hass.states.async_set("input_boolean.mode_cinema", "on")
+    await hass.async_block_till_done()
+    brightness_calls.clear()
+    hass.states.async_set(entity, state)
+    await hass.async_block_till_done()
+    assert _written(brightness_calls) == dict.fromkeys(TABLETS, 220)
