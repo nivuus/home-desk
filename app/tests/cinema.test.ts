@@ -5,7 +5,6 @@
 import { describe, it, expect } from 'vitest';
 import { Etat } from '../src/etat';
 import { CINEMA } from '../src/ecran';
-import { Hct, argbFromRgb } from '@material/material-color-utilities';
 import { ambientFrom, ambientColour, cinemaScreen, type AmbientFrame } from '../src/cinema';
 import type { DeclarationSource } from '../src/media';
 
@@ -108,34 +107,49 @@ describe('ambientFrom', () => {
 });
 
 describe('ambientColour', () => {
-  const hctOf = (css: string) => {
-    const [r, g, b] = css.match(/\d+/g)!.map(Number);
-    return Hct.fromInt(argbFromRgb(r, g, b));
-  };
-  const hueGap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+  const plain = (r: number, g: number, b: number): AmbientFrame =>
+    ({ left: [[r, g, b]], top: [[r, g, b]], right: [[r, g, b]] });
+  const channels = (css: string) => css.match(/[\d.]+/g)!.map(Number);
+  const saturation = ([r, g, b]: number[]) => 1 - Math.min(r, g, b) / Math.max(r, g, b);
+  const gap = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]));
 
-  it('revives the washed-out colours the TV measures: same hue, clearly coloured', () => {
-    // A real frame of 2026-12-17: grey-teal zones, saturation 0.2 at most.
-    const zone = [40, 60, 60];
-    const out = hctOf(ambientColour({ left: [zone], top: [zone, zone], right: [zone] }));
-    const measured = Hct.fromInt(argbFromRgb(40, 60, 60)).chroma;
-    // At least three times the measured chroma: a teal needs a lighter tone for it (it tops out
-    // near chroma 34.5 at tone 40), never past 60.
-    expect(out.chroma).toBeGreaterThanOrEqual(3 * measured);
-    expect(out.tone).toBeLessThanOrEqual(61);
-    expect(hueGap(out.hue, Hct.fromInt(argbFromRgb(40, 60, 60)).hue)).toBeLessThan(15);
-    expect(out.tone).toBeGreaterThanOrEqual(39);
+  it('shows the side of the picture the screen stands on', () => {
+    const frame = { left: [[200, 0, 0]], top: [[0, 200, 0]], right: [[0, 0, 200]] };
+    const [lr, lg, lb] = channels(ambientColour(frame, 'left'));
+    expect([lr > 0, lg, lb]).toEqual([true, 0, 0]);
+    const [rr, rg, rb] = channels(ambientColour(frame, 'right'));
+    expect([rr, rg, rb > 0]).toEqual([0, 0, true]);
   });
 
-  it('lets the coloured zones lead over the grey ones', () => {
-    const grey = [60, 60, 60];
-    const out = hctOf(ambientColour({ left: [[200, 30, 30]], top: [grey, grey, grey, grey, grey], right: [grey] }));
-    expect(hueGap(out.hue, Hct.fromInt(argbFromRgb(200, 30, 30)).hue)).toBeLessThan(20);
+  it('shows the whole picture on a screen with no side, or when its side has no zone', () => {
+    const frame = { left: [], top: [[90, 30, 30]], right: [[30, 30, 90]] };
+    expect(ambientColour(frame, 'left')).toBe(ambientColour(frame, undefined));
+    const [r, g, b] = channels(ambientColour(frame, undefined));
+    expect(r).toBe(b);
+    expect(g).toBeLessThan(r);
   });
 
-  it('keeps a grey or black picture as it is: a fade to black stays black', () => {
-    expect(ambientColour({ left: [[50, 50, 50]], top: [[50, 50, 50]], right: [[50, 50, 50]] }))
-      .toBe('rgb(50 50 50)');
-    expect(ambientColour({ left: [[0, 0, 0]], top: [[0, 0, 0]], right: [] })).toBe('rgb(0 0 0)');
+  it('revives the washed-out colours the TV measures', () => {
+    const out = channels(ambientColour(plain(40, 60, 60), 'left'));
+    expect(saturation(out)).toBeGreaterThan(0.7);
+    expect(out[1]).toBe(out[2]);
+    expect(out[0]).toBeLessThan(out[1]);
+  });
+
+  it('answers a small change of a nearly grey picture with a small change', () => {
+    // Two neighbouring frames of a real film (2026-12-17): 1.19.2 jumped from green to olive.
+    const before = channels(ambientColour(plain(60, 61, 58), 'left'));
+    const after = channels(ambientColour(plain(56, 56, 53), 'left'));
+    expect(gap(before, after)).toBeLessThan(15);
+  });
+
+  it('has no threshold between grey and colour, nor near black', () => {
+    for (const v of [4, 20, 60, 200]) {
+      const grey = channels(ambientColour(plain(v, v, v), 'left'));
+      expect(saturation(grey)).toBe(0);
+      expect(gap(grey, channels(ambientColour(plain(v, v, v - 0.1), 'left')))).toBeLessThan(5);
+    }
+    expect(ambientColour(plain(0, 0, 0), 'left')).toBe('rgb(0 0 0)');
+    expect(Math.max(...channels(ambientColour(plain(1, 1, 1), 'left')))).toBeLessThan(10);
   });
 });

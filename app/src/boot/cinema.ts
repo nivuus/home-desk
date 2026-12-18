@@ -5,8 +5,8 @@
  *  The field is painted once, as a node whose background reads one custom property (`--amb`,
  *  `styles/cinema.css`). Each colour frame then only writes that property on the screen's root:
  *  no render, no motion engine, five times a second. The property is registered as a colour, so
- *  the field crosses from one frame to the next in a CSS transition as long as the integration's
- *  period, instead of stepping. */
+ *  the field crosses from one colour to the next in a CSS transition (`styles/cinema.css`), instead
+ *  of stepping. */
 import { html } from 'lit';
 import { CINEMA } from '../ecran';
 import { ambientFrom, ambientColour, type CinemaScreen } from '../cinema';
@@ -42,7 +42,7 @@ export function subscribeAmbient(s: ScreenState): void {
 
 function writeAmbient(s: ScreenState): void {
   if (s.ambient === null || document.hidden) return;
-  s.racine.style.setProperty('--amb', ambientColour(s.ambient));
+  s.racine.style.setProperty('--amb', ambientColour(s.ambient, CINEMA.sides.get(s.piece.nom)));
 }
 
 /** Paints the cinema view `shown`. On the field and on the night screen a touch wakes the usual

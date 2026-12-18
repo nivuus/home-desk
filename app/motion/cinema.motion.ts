@@ -28,7 +28,7 @@ const POSTER = 'data:image/svg+xml,' + encodeURIComponent(
   + '<rect y="300" width="400" height="300" fill="#225"/></svg>');
 // `rgb(r g b)` as written on the root, `rgb(r, g, b)` as the browser computes it.
 const computed = (css: string) => css.replace(/ /g, ', ').replace('rgb(,', 'rgb(');
-// Every zone the same colour: the field shows their mean, one plain colour.
+// Every zone the same colour: every screen shows it, whichever side it stands on.
 const colour = (r: number, g: number, b: number) => ({ left: [[r, g, b]], top: [[r, g, b]], right: [[r, g, b]] });
 
 function house(on: boolean) {
@@ -96,7 +96,9 @@ test.describe('cinema mode', () => {
     const target = computed(await tablet.page.evaluate(() => document.getElementById('app')!.style.getPropertyValue('--amb')));
     expect(target, 'a red frame is a colour, not black').not.toBe('rgb(0, 0, 0)');
     expect(midway, 'half way through the transition').not.toBe(target);
-    await tablet.frames(400);
+    await tablet.frames(200);
+    expect(await left(), 'the crossing outlasts a frame: it smooths the noise of the measure').not.toBe(target);
+    await tablet.frames(600);
     expect(await left()).toBe(target);
   });
 

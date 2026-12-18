@@ -1,11 +1,13 @@
 /* Cinema mode (boot/cinema.ts). The ambient field: one plain colour, the revived mean of the TV's
    Ambilight zones, written on the screen's root five times a second. Registered as a colour, it
-   crosses from one frame to the next in a linear transition as long as that period, so the field
-   moves instead of stepping. No filter, no blur: the old tablets cannot afford a full-screen one. */
+   crosses to each new frame in a linear transition three periods long: every frame restarts it
+   from the colour shown, so it covers a third of the way each time. That smooths the noise of the
+   measure (flicker divided by four on 90 s of a real film) and still follows a cut within a
+   second. No filter, no blur: the old tablets cannot afford a full-screen one. */
 @property --amb { syntax: '<color>'; inherits: true; initial-value: black; }
 
 .cinema-ambient { flex: 1; align-self: stretch; background-color: var(--amb);
-  transition: --amb 200ms linear; }
+  transition: --amb 600ms linear; }
 
 /* The paused film: the media card grown to the whole 343 x 585 frame (owner, 2026-12-17: the
    small card with the summary under it read as a wall of text). The blurred poster of the card

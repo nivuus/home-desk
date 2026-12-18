@@ -58,8 +58,8 @@ from .const import DATA_AMBIENT, WS_AMBIENT
 
 _LOGGER = logging.getLogger(__name__)
 
-# 5 frames a second. The tablets cross from one frame to the next in a CSS
-# transition as long as this period, so the colour moves continuously; a
+# 5 frames a second. The tablets cross to each frame in a CSS transition three
+# periods long (`cinema.css`), so the colour moves continuously; a
 # request takes ~45 ms (measured 2026-12-17), and a second client beside
 # Ambilight Sync's 10 Hz poller was measured harmless (p95 59 ms, 0 error).
 POLL_S = 0.2
