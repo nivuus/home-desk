@@ -72,7 +72,7 @@ export function ambientFrom(event: Record<string, unknown>): AmbientFrame | null
 const VIVID = 9;
 /** The same curve on the brightness: the TV measures its zones far darker than its own light shows
  *  them, and the tablets show the field at their least backlight. Black stays black. */
-const LIFT = 8;
+const LIFT = 25;
 
 /** Raises `x` (0..1) by a factor `slope` near 0, less and less up to 1; 0 and 1 stay put. */
 const raise = (x: number, slope: number): number => slope * x / (1 + (slope - 1) * x);
