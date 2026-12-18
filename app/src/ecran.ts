@@ -367,9 +367,11 @@ export const ECRANS: Record<'salon' | 'bureau' | 'cuisine', Ecran> = {
  *  ONLY pause the tablets read: the Cast player flaps through `buffering` on every seek and drops
  *  a held pause to `idle`. `tv` is the TV's own player (`philips_js`): the integration reads its
  *  Ambilight colours through it, and the screen whose own media source names it is the one that
- *  shows the film card during a pause. */
+ *  shows the film card during a pause. `sides` is the side of the picture each screen stands on,
+ *  by screen name (owner, 2026-12-18): its ambient field takes the Ambilight zones of that side. */
 export const CINEMA = {
   mode: 'input_boolean.mode_cinema',
   pause: 'input_boolean.cinema_paused',
   tv: 'media_player.televiseur_salon',
+  sides: new Map<string, 'left' | 'right'>([['Salon', 'left'], ['Bureau', 'left'], ['Cuisine', 'right']]),
 } as const;

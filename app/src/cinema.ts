@@ -16,12 +16,11 @@
  *  player flaps through `buffering` on every seek and drops a held pause to `idle`; the screens
  *  must not flicker with it. */
 import type { Etat } from './etat';
-import { Hct, argbFromRgb } from '@material/material-color-utilities';
 import { CINEMA } from './ecran';
-import { MIN_CHROMA } from './tones';
 import { entitiesOf, resoudreSource, type DeclarationSource, type SourceResolue } from './media';
 
 /** One colour frame: each side's zones in order, `[r, g, b]` from 0 to 255. */
+export type AmbientSide = 'left' | 'right';
 export type AmbientFrame = { left: number[][]; top: number[][]; right: number[][] };
 
 export type CinemaScreen =
@@ -63,38 +62,29 @@ export function ambientFrom(event: Record<string, unknown>): AmbientFrame | null
   return left.length + top.length + right.length === 0 ? null : { left, top, right };
 }
 
-// The TV measures its zones washed out (saturation 0.2 at most on a real film, 2026-12-17) and
-// revives them for its own Ambilight; the tablets do the same, or the field reads as grey (owner).
-/** Below this chroma a picture is grey: kept as it is (a fade to black stays black). */
-const GREY_CHROMA = 2;
-/** How much the measured chroma is raised, and the least a coloured field shows: `MIN_CHROMA`
- *  (`tones.ts`), the chroma below which a poster's tones are not taken as a colour either. */
-const VIVID = 4;
-/** The least tone of a coloured field: below it the gamut leaves no room for a marked colour
- *  (a teal at tone 30 tops out near chroma 29), and it reads as grey on the panels. */
-const MIN_TONE = 40;
-/** The brightest a coloured field is raised to find its chroma: past it, a dark room lights up. */
-const MAX_TONE = 60;
+// The TV measures its zones washed out (saturation 0.05 to 0.2 on most of a real film, 2026-12-17)
+// and revives them for its own Ambilight; the tablets do the same, or the field reads as grey.
+// Both curves are continuous, with no floor and no threshold: the hue of a nearly grey picture is
+// noise, and forcing a least chroma on it made the field jump while the picture stood still (owner,
+// 2026-12-18). What noise is left is smoothed by the transition of `styles/cinema.css`.
+/** Slope of the saturation curve at grey: a faint tint comes out this much stronger, a saturated
+ *  colour is left alone (0 stays 0, 1 stays 1). */
+const VIVID = 9;
+/** Below 1, lifts the dark pictures so that their colour reads on the panels; black stays black. */
+const LIFT = 0.65;
 
-/** The colour of the field: one plain colour (owner, 2026-12-17), each zone weighted by its own
- *  chroma so that the coloured zones lead over the grey ones, then revived in HCT (same hue,
- *  chroma raised, tone floored). */
-export function ambientColour(frame: AmbientFrame): string {
-  const zones = [...frame.left, ...frame.top, ...frame.right];
-  if (zones.length === 0) return 'rgb(0 0 0)';
-  const weights = zones.map(([r, g, b]) => Hct.fromInt(argbFromRgb(r, g, b)).chroma + 1);
-  const total = weights.reduce((a, w) => a + w, 0);
-  const [r, g, b] = [0, 1, 2].map((c) => Math.round(zones.reduce((a, z, k) => a + z[c] * weights[k], 0) / total));
-  const mean = Hct.fromInt(argbFromRgb(r, g, b));
-  if (mean.chroma < GREY_CHROMA) return `rgb(${r} ${g} ${b})`;
-  const chroma = Math.max(mean.chroma * VIVID, MIN_CHROMA);
-  // The panel's gamut caps the chroma of each hue by tone (a teal tops out near 34.5 at tone 40):
-  // the darkest tone from the floor up to MAX_TONE that holds the chroma, else the most coloured.
-  let vivid = Hct.from(mean.hue, chroma, Math.max(mean.tone, MIN_TONE));
-  for (let tone = vivid.tone; tone <= MAX_TONE && vivid.chroma < chroma - 0.5; tone += 2) {
-    const next = Hct.from(mean.hue, chroma, tone);
-    if (next.chroma > vivid.chroma) vivid = next;
-  }
-  const argb = vivid.toInt();
-  return `rgb(${(argb >> 16) & 255} ${(argb >> 8) & 255} ${argb & 255})`;
+/** The colour of the field: one plain colour (owner, 2026-12-17), the revived mean of the zones on
+ *  the `side` of the picture the screen stands on; of every zone when the screen has no side, or
+ *  the TV no zone there. The mean is never rounded: at these levels one unit is a change of hue. */
+export function ambientColour(frame: AmbientFrame, side: AmbientSide | undefined): string {
+  const own = side === undefined ? [] : frame[side];
+  const zones = own.length > 0 ? own : SIDES.flatMap((name) => frame[name]);
+  const mean = [0, 1, 2].map((c) => zones.reduce((sum, zone) => sum + zone[c], 0) / zones.length);
+  const max = Math.max(...mean);
+  if (!(max > 0)) return 'rgb(0 0 0)';
+  const value = 255 * (max / 255) ** LIFT;
+  const saturation = 1 - Math.min(...mean) / max;
+  // New saturation over the measured one, `VIVID * s / (1 + (VIVID - 1) * s)` divided by `s`.
+  const gain = VIVID / (1 + (VIVID - 1) * saturation);
+  return `rgb(${mean.map((c) => Math.round(value * (1 - gain * (1 - c / max)))).join(' ')})`;
 }

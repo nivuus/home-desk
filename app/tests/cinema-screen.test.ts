@@ -53,7 +53,7 @@ describe('cinema playing → ambient', () => {
       await m.diffuser(AMBIENT, FRAME);
       expect(shows(m, '.cinema-ambient')).toBe(true);
       expect(shows(m, '.nuit')).toBe(false);
-      expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(FRAME));
+      expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(FRAME, piece === ECRANS.cuisine ? 'right' : 'left'));
     }
   });
 
@@ -63,7 +63,7 @@ describe('cinema playing → ambient', () => {
     const field = m.racine.querySelector('.cinema-ambient');
     await m.diffuser(AMBIENT, NEXT);
     expect(m.racine.querySelector('.cinema-ambient')).toBe(field);
-    expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(NEXT));
+    expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(NEXT, 'right'));
   });
 
   it('a hidden page writes no colour, and catches up when it is shown again', async () => {
@@ -74,10 +74,10 @@ describe('cinema playing → ambient', () => {
       await m.diffuser(AMBIENT, FRAME);
       hidden = true;
       await m.diffuser(AMBIENT, NEXT);
-      expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(FRAME));
+      expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(FRAME, 'right'));
       hidden = false;
       document.dispatchEvent(new Event('visibilitychange'));
-      expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(NEXT));
+      expect(m.racine.style.getPropertyValue('--amb')).toBe(ambientColour(NEXT, 'right'));
     } finally {
       delete (document as { hidden?: boolean }).hidden;
     }
