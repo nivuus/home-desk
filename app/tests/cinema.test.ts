@@ -136,18 +136,25 @@ describe('ambientColour', () => {
     expect(out[0]).toBeLessThan(out[1]);
   });
 
+  it('lights the field up: the TV measures far darker than its own light shows', () => {
+    const value = (v: number) => Math.max(...channels(ambientColour(plain(v, v / 2, v / 2), 'left')));
+    expect(value(18)).toBeGreaterThanOrEqual(90);
+    expect(value(60)).toBeGreaterThanOrEqual(170);
+    expect(value(255)).toBe(255);
+  });
+
   it('answers a small change of a nearly grey picture with a small change', () => {
     // Two neighbouring frames of a real film (2026-12-17): 1.19.2 jumped from green to olive.
     const before = channels(ambientColour(plain(60, 61, 58), 'left'));
     const after = channels(ambientColour(plain(56, 56, 53), 'left'));
-    expect(gap(before, after)).toBeLessThan(15);
+    expect(gap(before, after)).toBeLessThan(20);
   });
 
   it('has no threshold between grey and colour, nor near black', () => {
     for (const v of [4, 20, 60, 200]) {
       const grey = channels(ambientColour(plain(v, v, v), 'left'));
       expect(saturation(grey)).toBe(0);
-      expect(gap(grey, channels(ambientColour(plain(v, v, v - 0.1), 'left')))).toBeLessThan(5);
+      expect(gap(grey, channels(ambientColour(plain(v, v, v - 0.1), 'left')))).toBeLessThan(8);
     }
     expect(ambientColour(plain(0, 0, 0), 'left')).toBe('rgb(0 0 0)');
     expect(Math.max(...channels(ambientColour(plain(1, 1, 1), 'left')))).toBeLessThan(10);
